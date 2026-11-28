@@ -1847,15 +1847,18 @@ private fun captureNightPhoto(
         // Keep the output bitmap within a conservative fraction of this app's
         // heap. Normal binned 12MP captures stay full resolution on typical
         // devices; unusually large 50MP streams are safely downsampled.
+        // Leave heap headroom for five region decoders, strip buffers, CameraX
+        // and Compose. On low-memory devices, prefer a smaller safe merge over
+        // risking an out-of-memory crash during Night capture.
         val maxOutputBytes = minOf(
-            96L * 1024L * 1024L,
-            (Runtime.getRuntime().maxMemory() * 0.38).toLong()
-        ).coerceAtLeast(24L * 1024L * 1024L)
+            64L * 1024L * 1024L,
+            (Runtime.getRuntime().maxMemory() * 0.25).toLong()
+        ).coerceAtLeast(8L * 1024L * 1024L)
         var sampleSize = 1
         while (
             ((sourceWidth + sampleSize - 1) / sampleSize).toLong() *
             ((sourceHeight + sampleSize - 1) / sampleSize).toLong() * 4L > maxOutputBytes &&
-            sampleSize < 8
+            sampleSize < 32
         ) {
             sampleSize *= 2
         }
