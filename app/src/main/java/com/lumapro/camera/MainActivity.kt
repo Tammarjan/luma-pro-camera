@@ -238,7 +238,7 @@ private fun LumaCameraScreen() {
     var showCaptureFlash by remember { mutableStateOf(false) }
     var captureTimerSeconds by remember { mutableIntStateOf(0) }
     var jpegQuality by remember { mutableIntStateOf(100) }
-    var maximizeQuality by remember { mutableStateOf(false) }
+    var maximizeQuality by remember { mutableStateOf(true) }
     var aspectRatioWide by remember { mutableStateOf(false) }
     var fullResolutionEnabled by remember { mutableStateOf(false) }
     var standardPhotoModeLabel by remember { mutableStateOf<String?>(null) }
@@ -416,7 +416,7 @@ private fun LumaCameraScreen() {
                     }
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     Toast.makeText(context,
-                        if (success) if (nightMode) "Night photo saved to Pictures/Luma Pro Camera" else "Photo saved to Pictures/Luma Pro Camera"
+                        if (success) if (nightMode) "Night photo merged and saved to Pictures/Luma Pro Camera" else "Photo saved to Pictures/Luma Pro Camera"
                         else "Capture failed. Try again.", Toast.LENGTH_SHORT).show()
                 }
                 if (nightMode && !videoMode) captureNightPhoto(context, capture, ContextCompat.getMainExecutor(context), complete)
@@ -742,7 +742,7 @@ private fun LumaCameraScreen() {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.size(7.dp).background(if (isRecordingVideo) Color(0xFFFF5252) else Color(0xFFFFD54F), CircleShape))
-                        Text(if (isRecordingVideo) "RECORDING • ${recordingSeconds}s" else if (videoMode) "VIDEO MODE" else if (nightMode) "NIGHT MODE · 5 FRAMES" else "PHOTO MODE",
+                        Text(if (isRecordingVideo) "RECORDING • ${recordingSeconds}s" else if (videoMode) "VIDEO MODE" else if (nightMode) "NIGHT MODE · 5-FRAME MERGE" else "PHOTO MODE",
                             color = Color.White, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -755,14 +755,14 @@ private fun LumaCameraScreen() {
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    QuickCameraChip(if (nightMode) "NIGHT ON · 5 FRAMES" else "NIGHT OFF", !isCapturing && !videoMode, nightMode) {
+                    QuickCameraChip(if (nightMode) "NIGHT ON · 5-FRAME MERGE" else "NIGHT OFF", !isCapturing && !videoMode, nightMode) {
                         if (!isCapturing && !videoMode) {
                             nightMode = !nightMode
                             if (nightMode) {
                                 rawCaptureEnabled = false
                                 flashEnabled = false
                                 imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
-                                Toast.makeText(context, "Luma Night: 5-frame capture", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Luma Night: 5-frame alignment and merge", Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
@@ -1949,18 +1949,8 @@ private fun captureNightPhoto(
                     ExifInterface.ORIENTATION_NORMAL
                 )
             }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-            val rotation = when (orientation) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                else -> 0f
-            }
-            val upright = if (rotation != 0f) {
-                Bitmap.createBitmap(
-                    outputBitmap!!, 0, 0, outputBitmap!!.width, outputBitmap!!.height,
-                    android.graphics.Matrix().apply { postRotate(rotation) }, true
-                )
-            } else outputBitmap!!
+            // Keep the merged pixels at full output resolution. Store the source
+            // orientation in EXIF rather than allocating a second rotated bitmap.
 
             val displayName = "Luma_Night_" +
                 SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"
@@ -1976,7 +1966,7 @@ private fun captureNightPhoto(
             ) ?: error("Could not create merged Night photo")
             try {
                 context.contentResolver.openOutputStream(uri, "w")?.use { output ->
-                    check(upright.compress(Bitmap.CompressFormat.JPEG, 96, output)) {
+                    check(outputBitmap!!.compress(Bitmap.CompressFormat.JPEG, 96, output)) {
                         "Night JPEG encoding failed"
                     }
                     output.flush()
@@ -1985,7 +1975,20 @@ private fun captureNightPhoto(
                 context.contentResolver.delete(uri, null, null)
                 throw error
             } finally {
-                if (upright !== outputBitmap && !upright.isRecycled) upright.recycle()
+                // MediaStore JPEG is written first; then restore its original EXIF
+                // orientation so gallery apps display portrait shots correctly.
+                if (orientation != ExifInterface.ORIENTATION_NORMAL) {
+                    runCatching {
+                        context.contentResolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
+                            ExifInterface(descriptor.fileDescriptor).apply {
+                                setAttribute(ExifInterface.TAG_ORIENTATION, orientation.toString())
+                                saveAttributes()
+                            }
+                        } ?: error("Could not update Night photo orientation")
+                    }.onFailure {
+                        android.util.Log.w("LumaProCamera", "Could not preserve Night EXIF orientation", it)
+                    }
+                }
             }
         } finally {
             decoders.forEach { runCatching { it.recycle() } }
