@@ -92,7 +92,7 @@ private fun PixelCameraScreen() {
     var isRecording by remember { mutableStateOf(false) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
 
-    LaunchedEffect(hasPermission, lens, mode) {
+    LaunchedEffect(hasPermission, lens, mode, previewView) {
         if (!hasPermission) return@LaunchedEffect
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
