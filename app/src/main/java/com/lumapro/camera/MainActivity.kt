@@ -788,7 +788,7 @@ private fun LumaCameraScreen() {
                             zoomRatio = preset
                         }
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.size(10.dp, 1.dp))
                     QuickCameraChip(if (aspectRatioWide) "16:9" else "4:3", !isCapturing) {
                         if (!isCapturing) aspectRatioWide = !aspectRatioWide
                     }
