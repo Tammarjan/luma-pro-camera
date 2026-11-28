@@ -427,7 +427,7 @@ private fun LumaCameraScreen() {
                     highlights = liveHighlights, shadows = liveShadows
                 )
                 if (nightMode && !videoMode) {
-                    captureNightPhoto(context, capture, ContextCompat.getMainExecutor(context), complete)
+                    captureNightPhoto(context, capture, ContextCompat.getMainExecutor(context), processing, complete)
                 } else if (hdrMode > 0 && !videoMode && camera != null && !manualExposureEnabled) {
                     captureHdrPhoto(context, camera!!, capture, ContextCompat.getMainExecutor(context), hdrMode, processing, complete)
                 } else {
@@ -1663,6 +1663,7 @@ private fun captureNightPhoto(
     context: Context,
     capture: ImageCapture,
     mainExecutor: Executor,
+    processing: PhotoProcessingSettings,
     onComplete: (Boolean) -> Unit
 ) {
     val dir = File(context.cacheDir, "luma_night").apply { mkdirs() }
@@ -1994,6 +1995,8 @@ private fun captureNightPhoto(
                         android.util.Log.w("LumaProCamera", "Could not preserve Night EXIF orientation", it)
                     }
                 }
+                // Apply the same user-selected photo adjustments to Night output.
+                processCapturedJpeg(context, uri, processing)
             }
         } finally {
             decoders.forEach { runCatching { it.recycle() } }
