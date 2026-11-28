@@ -683,28 +683,9 @@ private fun LumaCameraScreen() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
-                    Text("LUMA", color = Color.White, style = MaterialTheme.typography.titleLarge,
-                        letterSpacing = 2.sp)
-                    Text("PRO CAMERA", color = Color(0xFFB7BDC8), style = MaterialTheme.typography.labelSmall,
-                        letterSpacing = 1.5.sp)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
-                        modifier = Modifier.height(38.dp).clickable {
-                            hdrMode = when (hdrMode) { 0 -> 1; 1 -> 2; else -> 0 }
-                        },
-                        color = if (hdrMode == 0) Color(0x553A3E46) else Color(0xFFFFD54F),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Box(Modifier.padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
-                            Text(when (hdrMode) { 0 -> "HDR OFF"; 1 -> "HDR"; else -> "HDR+" },
-                                color = if (hdrMode == 0) Color.White else Color(0xFF141414),
-                                style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    Surface(
-                        modifier = Modifier.size(38.dp).clickable {
+                        modifier = Modifier.size(40.dp).clickable {
                             flashEnabled = !flashEnabled
                             imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
                         },
@@ -715,6 +696,21 @@ private fun LumaCameraScreen() {
                                 contentDescription = "Flash", tint = if (flashEnabled) Color(0xFFFFD54F) else Color.White)
                         }
                     }
+                    Surface(
+                        modifier = Modifier.height(38.dp).clickable {
+                            hdrMode = when (hdrMode) { 0 -> 1; 1 -> 2; else -> 0 }
+                        },
+                        color = if (hdrMode == 0) Color(0x553A3E46) else Color(0xFFFFD54F),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                            Text(when (hdrMode) { 0 -> "HDR OFF"; 1 -> "HDR"; else -> "HDR+" },
+                                color = if (hdrMode == 0) Color.White else Color(0xFF141414),
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Surface(
                         modifier = Modifier.size(40.dp).clickable { showGallery = true },
                         color = Color(0x553A3E46), shape = CircleShape
@@ -739,7 +735,7 @@ private fun LumaCameraScreen() {
         if (hasPermission) {
             Column(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .background(Color(0xEA101319), RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                    .background(Color(0xD9101218), RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .padding(horizontal = 18.dp, vertical = 13.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
