@@ -416,7 +416,7 @@ private fun LumaCameraScreen() {
                     }
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     Toast.makeText(context,
-                        if (success) if (nightMode) "Night photo merged and saved to Pictures/Luma Pro Camera" else "Photo saved to Pictures/Luma Pro Camera"
+                        if (success) when { nightMode -> "Night photo merged and saved to Pictures/Luma Pro Camera"; hdrMode > 0 -> "HDR photo merged and saved to Pictures/Luma Pro Camera"; else -> "Photo saved to Pictures/Luma Pro Camera" }
                         else "Capture failed. Try again.", Toast.LENGTH_SHORT).show()
                 }
                 val processing = PhotoProcessingSettings(
@@ -428,7 +428,7 @@ private fun LumaCameraScreen() {
                 )
                 if (nightMode && !videoMode) {
                     captureNightPhoto(context, capture, ContextCompat.getMainExecutor(context), complete)
-                } else if (hdrMode > 0 && !videoMode && camera != null) {
+                } else if (hdrMode > 0 && !videoMode && camera != null && !manualExposureEnabled) {
                     captureHdrPhoto(context, camera!!, capture, ContextCompat.getMainExecutor(context), hdrMode, processing, complete)
                 } else {
                     capturePhoto(context, capture, ContextCompat.getMainExecutor(context),
@@ -2044,7 +2044,8 @@ private fun captureHdrPhoto(
     val step = state.exposureCompensationStep.toFloat()
     val original = state.exposureCompensationIndex
     if (step <= 0f || range.lower == range.upper) {
-        onComplete(false)
+        // This device/session cannot bracket exposure; keep the shutter usable.
+        capturePhoto(context, capture, mainExecutor, false, processing, onComplete)
         return
     }
     val ev = if (hdrMode >= 2) 2f else 1f
@@ -2055,7 +2056,8 @@ private fun captureHdrPhoto(
         (original + offset).coerceAtMost(range.upper)
     ).distinct()
     if (indices.size != 3) {
-        onComplete(false)
+        // Exposure range is too narrow for a genuine 3-frame bracket.
+        capturePhoto(context, capture, mainExecutor, false, processing, onComplete)
         return
     }
 
@@ -2067,11 +2069,18 @@ private fun captureHdrPhoto(
         if (!completed.compareAndSet(false, true)) return
         files.forEach { it.delete() }
         capture.flashMode = oldFlash
-        val restore = camera.cameraControl.setExposureCompensationIndex(original)
-        restore.addListener({
-            runCatching { restore.get() }
+        // Always complete the capture even if the camera rejects the restore request.
+        runCatching {
+            camera.cameraControl.setExposureCompensationIndex(original).also { restore ->
+                restore.addListener({
+                    runCatching { restore.get() }
+                    mainExecutor.execute { onComplete(success) }
+                }, mainExecutor)
+            }
+        }.onFailure {
+            android.util.Log.w("LumaProCamera", "Could not restore exposure compensation", it)
             mainExecutor.execute { onComplete(success) }
-        }, mainExecutor)
+        }
     }
 
     fun mergeAndSave() {
