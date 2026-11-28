@@ -1745,26 +1745,251 @@ private fun captureNightPhoto(
         return bestFile ?: error("No usable Night frame")
     }
 
-    fun saveOriginalFrame(file: File) {
-        val displayName = "Luma_Night_" +
-            SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Luma Pro Camera")
-            }
+    fun saveMergedFrames(referenceFile: File) {
+        check(frames.size >= 2) { "Night mode needs at least two frames" }
+
+        // Estimate small hand movement from low-resolution luminance thumbnails.
+        // The full-resolution merge below uses these shifts to align the frames
+        // before averaging, reducing random sensor noise without simply stacking
+        // visibly displaced images.
+        fun decodeThumbnail(file: File): Bitmap {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            check(bounds.outWidth > 0 && bounds.outHeight > 0) { "Invalid Night frame" }
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 320) sample *= 2
+            return BitmapFactory.decodeFile(
+                file.absolutePath,
+                BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+            ) ?: error("Could not decode Night alignment thumbnail")
         }
-        val uri = context.contentResolver.insert(
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
-        ) ?: error("Could not create Night photo")
+
+        fun luminance(pixel: Int): Int =
+            (77 * ((pixel shr 16) and 255) +
+                150 * ((pixel shr 8) and 255) +
+                29 * (pixel and 255)) shr 8
+
+        fun estimateShift(reference: Bitmap, moving: Bitmap): Pair<Int, Int> {
+            val width = minOf(reference.width, moving.width)
+            val height = minOf(reference.height, moving.height)
+            val refPixels = IntArray(width * height)
+            val movingPixels = IntArray(width * height)
+            reference.getPixels(refPixels, 0, width, 0, 0, width, height)
+            moving.getPixels(movingPixels, 0, width, 0, 0, width, height)
+
+            val radius = 6
+            val step = maxOf(2, minOf(width, height) / 120)
+            val left = width / 8 + radius
+            val right = width - width / 8 - radius
+            val top = height / 8 + radius
+            val bottom = height - height / 8 - radius
+            var bestX = 0
+            var bestY = 0
+            var bestScore = Double.POSITIVE_INFINITY
+
+            for (dy in -radius..radius) {
+                for (dx in -radius..radius) {
+                    var difference = 0L
+                    var samples = 0
+                    var y = top
+                    while (y < bottom) {
+                        var x = left
+                        while (x < right) {
+                            val a = luminance(refPixels[y * width + x])
+                            val b = luminance(movingPixels[(y + dy) * width + x + dx])
+                            difference += kotlin.math.abs(a - b)
+                            samples++
+                            x += step
+                        }
+                        y += step
+                    }
+                    if (samples > 0) {
+                        val score = difference.toDouble() / samples
+                        if (score < bestScore) {
+                            bestScore = score
+                            bestX = dx
+                            bestY = dy
+                        }
+                    }
+                }
+            }
+            return bestX to bestY
+        }
+
+        val orderedFrames = listOf(referenceFile) + frames.filter { it != referenceFile }
+        val referenceThumbnail = decodeThumbnail(referenceFile)
+        val thumbnailOffsets = mutableListOf<Pair<Int, Int>>()
         try {
-            context.contentResolver.openOutputStream(uri, "w")?.use { output ->
-                file.inputStream().use { input -> input.copyTo(output) }
-            } ?: error("Could not write Night photo")
-        } catch (error: Exception) {
-            context.contentResolver.delete(uri, null, null)
-            throw error
+            thumbnailOffsets.add(0 to 0)
+            for (file in orderedFrames.drop(1)) {
+                val thumbnail = decodeThumbnail(file)
+                try {
+                    thumbnailOffsets.add(estimateShift(referenceThumbnail, thumbnail))
+                } finally {
+                    thumbnail.recycle()
+                }
+            }
+        } finally {
+            referenceThumbnail.recycle()
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(referenceFile.absolutePath, bounds)
+        val sourceWidth = bounds.outWidth
+        val sourceHeight = bounds.outHeight
+        check(sourceWidth > 0 && sourceHeight > 0) { "Invalid Night reference frame" }
+
+        // Keep the output bitmap within a conservative fraction of this app's
+        // heap. Normal binned 12MP captures stay full resolution on typical
+        // devices; unusually large 50MP streams are safely downsampled.
+        val maxOutputBytes = minOf(
+            96L * 1024L * 1024L,
+            (Runtime.getRuntime().maxMemory() * 0.38).toLong()
+        ).coerceAtLeast(24L * 1024L * 1024L)
+        var sampleSize = 1
+        while (
+            ((sourceWidth + sampleSize - 1) / sampleSize).toLong() *
+            ((sourceHeight + sampleSize - 1) / sampleSize).toLong() * 4L > maxOutputBytes &&
+            sampleSize < 8
+        ) {
+            sampleSize *= 2
+        }
+        val outputSourceWidth = (sourceWidth + sampleSize - 1) / sampleSize
+        val outputSourceHeight = (sourceHeight + sampleSize - 1) / sampleSize
+        val referenceThumbForScale = decodeThumbnail(referenceFile)
+        val offsets = try {
+            thumbnailOffsets.map { (x, y) ->
+                (x * outputSourceWidth.toFloat() / referenceThumbForScale.width).roundToInt() to
+                    (y * outputSourceHeight.toFloat() / referenceThumbForScale.height).roundToInt()
+            }
+        } finally {
+            referenceThumbForScale.recycle()
+        }
+        val minOffsetX = offsets.minOf { it.first }
+        val maxOffsetX = offsets.maxOf { it.first }
+        val minOffsetY = offsets.minOf { it.second }
+        val maxOffsetY = offsets.maxOf { it.second }
+        val cropLeft = maxOf(0, -minOffsetX)
+        val cropTop = maxOf(0, -minOffsetY)
+        val outputWidth = outputSourceWidth - cropLeft - maxOffsetX.coerceAtLeast(0)
+        val outputHeight = outputSourceHeight - cropTop - maxOffsetY.coerceAtLeast(0)
+        check(outputWidth > 32 && outputHeight > 32) { "Night frame alignment left too little image area" }
+
+        val decoders = mutableListOf<android.graphics.BitmapRegionDecoder>()
+        var outputBitmap: Bitmap? = null
+        try {
+            orderedFrames.forEach { file ->
+                decoders.add(
+                    android.graphics.BitmapRegionDecoder.newInstance(file.absolutePath, false)
+                        ?: error("Could not open Night frame decoder")
+                )
+            }
+
+            outputBitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+            val stripHeight = 64
+            val regionOptions = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+
+            var outputY = 0
+            while (outputY < outputHeight) {
+                val rows = minOf(stripHeight, outputHeight - outputY)
+                val accumulated = IntArray(outputWidth * rows)
+                for (frameIndex in decoders.indices) {
+                    val (offsetX, offsetY) = offsets[frameIndex]
+                    val sourceLeft = (cropLeft + offsetX) * sampleSize
+                    val sourceTop = (cropTop + outputY + offsetY) * sampleSize
+                    val sourceRight = sourceLeft + outputWidth * sampleSize
+                    val sourceBottom = sourceTop + rows * sampleSize
+                    val region = android.graphics.Rect(
+                        sourceLeft.coerceAtLeast(0),
+                        sourceTop.coerceAtLeast(0),
+                        sourceRight.coerceAtMost(sourceWidth),
+                        sourceBottom.coerceAtMost(sourceHeight)
+                    )
+                    val strip = decoders[frameIndex].decodeRegion(region, regionOptions)
+                        ?: error("Night frame strip decode failed")
+                    try {
+                        check(strip.width == outputWidth && strip.height == rows) {
+                            "Night frame dimensions differ during merge"
+                        }
+                        val pixels = IntArray(outputWidth * rows)
+                        strip.getPixels(pixels, 0, outputWidth, 0, 0, outputWidth, rows)
+                        if (frameIndex == 0) {
+                            System.arraycopy(pixels, 0, accumulated, 0, pixels.size)
+                        } else {
+                            val priorCount = frameIndex
+                            for (i in accumulated.indices) {
+                                val old = accumulated[i]
+                                val next = pixels[i]
+                                val a = (old ushr 24) and 255
+                                val r = ((((old shr 16) and 255) * priorCount) + ((next shr 16) and 255)) / (priorCount + 1)
+                                val g = ((((old shr 8) and 255) * priorCount) + ((next shr 8) and 255)) / (priorCount + 1)
+                                val b = (((old and 255) * priorCount) + (next and 255)) / (priorCount + 1)
+                                accumulated[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                            }
+                        }
+                    } finally {
+                        strip.recycle()
+                    }
+                }
+                outputBitmap!!.setPixels(accumulated, 0, outputWidth, 0, outputY, outputWidth, rows)
+                outputY += rows
+            }
+
+            // CameraX stores orientation in EXIF. Rotate the merged bitmap once
+            // so the resulting JPEG is upright without relying on copied EXIF.
+            val orientation = runCatching {
+                ExifInterface(referenceFile.absolutePath).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+            val rotation = when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+            val upright = if (rotation != 0f) {
+                Bitmap.createBitmap(
+                    outputBitmap!!, 0, 0, outputBitmap!!.width, outputBitmap!!.height,
+                    android.graphics.Matrix().apply { postRotate(rotation) }, true
+                )
+            } else outputBitmap!!
+
+            val displayName = "Luma_Night_" +
+                SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Luma Pro Camera")
+                }
+            }
+            val uri = context.contentResolver.insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+            ) ?: error("Could not create merged Night photo")
+            try {
+                context.contentResolver.openOutputStream(uri, "w")?.use { output ->
+                    check(upright.compress(Bitmap.CompressFormat.JPEG, 96, output)) {
+                        "Night JPEG encoding failed"
+                    }
+                    output.flush()
+                } ?: error("Could not save merged Night photo")
+            } catch (error: Exception) {
+                context.contentResolver.delete(uri, null, null)
+                throw error
+            } finally {
+                if (upright !== outputBitmap && !upright.isRecycled) upright.recycle()
+            }
+        } finally {
+            decoders.forEach { runCatching { it.recycle() } }
+            outputBitmap?.let { if (!it.isRecycled) it.recycle() }
         }
     }
 
@@ -1773,7 +1998,7 @@ private fun captureNightPhoto(
             Thread({
                 try {
                     val selected = chooseSharpestOriginal()
-                    saveOriginalFrame(selected)
+                    saveMergedFrames(selected)
                     finish(true)
                 } catch (error: Exception) {
                     android.util.Log.e("LumaProCamera", "Night best-frame selection failed", error)
