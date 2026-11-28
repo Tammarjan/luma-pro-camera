@@ -190,8 +190,10 @@ private fun PixelCameraScreen() {
                     Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF34363A)).clickable { }) {
                         Text("▧", color = Color.White, fontSize = 24.sp, modifier = Modifier.align(Alignment.Center))
                     }
-                    Box(Modifier.size(78.dp).clip(CircleShape).background(Color.White).clickable(enabled = !isRecording) {
-                        if (mode == CaptureMode.VIDEO) {
+                    Box(Modifier.size(78.dp).clip(CircleShape).background(if (isRecording) Color(0xFFFF4545) else Color.White).clickable {
+                        if (isRecording) {
+                            recording?.stop()
+                        } else if (mode == CaptureMode.VIDEO) {
                             val useCase = videoCapture ?: return@clickable
                             val name = "Luma_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.mp4"
                             val values = ContentValues().apply {
