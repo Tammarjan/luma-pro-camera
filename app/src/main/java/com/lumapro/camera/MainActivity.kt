@@ -419,19 +419,21 @@ private fun LumaCameraScreen() {
                         if (success) if (nightMode) "Night photo merged and saved to Pictures/Luma Pro Camera" else "Photo saved to Pictures/Luma Pro Camera"
                         else "Capture failed. Try again.", Toast.LENGTH_SHORT).show()
                 }
-                if (nightMode && !videoMode) captureNightPhoto(context, capture, ContextCompat.getMainExecutor(context), complete)
-                else capturePhoto(
-                    context, capture, ContextCompat.getMainExecutor(context),
-                    rawCaptureEnabled && rawJpegSupported,
-                    PhotoProcessingSettings(
-                        brightness = liveBrightness, contrast = liveContrast,
-                        saturation = liveSaturation, warmth = liveWarmth, tint = liveTint,
-                        denoise = liveDenoise, sharpening = liveSharpening,
-                        clarity = liveClarity, texture = liveTexture,
-                        highlights = liveHighlights, shadows = liveShadows
-                    ),
-                    complete
+                val processing = PhotoProcessingSettings(
+                    brightness = liveBrightness, contrast = liveContrast,
+                    saturation = liveSaturation, warmth = liveWarmth, tint = liveTint,
+                    denoise = liveDenoise, sharpening = liveSharpening,
+                    clarity = liveClarity, texture = liveTexture,
+                    highlights = liveHighlights, shadows = liveShadows
                 )
+                if (nightMode && !videoMode) {
+                    captureNightPhoto(context, capture, ContextCompat.getMainExecutor(context), complete)
+                } else if (hdrMode > 0 && !videoMode && camera != null) {
+                    captureHdrPhoto(context, camera!!, capture, ContextCompat.getMainExecutor(context), hdrMode, processing, complete)
+                } else {
+                    capturePhoto(context, capture, ContextCompat.getMainExecutor(context),
+                        rawCaptureEnabled && rawJpegSupported, processing, complete)
+                }
             }
         }
     }
@@ -2025,6 +2027,213 @@ private fun captureNightPhoto(
     }
 
     captureNext(0)
+}
+
+
+private fun captureHdrPhoto(
+    context: Context,
+    camera: Camera,
+    capture: ImageCapture,
+    mainExecutor: Executor,
+    hdrMode: Int,
+    processing: PhotoProcessingSettings,
+    onComplete: (Boolean) -> Unit
+) {
+    val state = camera.cameraInfo.exposureState
+    val range = state.exposureCompensationRange
+    val step = state.exposureCompensationStep.toFloat()
+    val original = state.exposureCompensationIndex
+    if (step <= 0f || range.lower == range.upper) {
+        onComplete(false)
+        return
+    }
+    val ev = if (hdrMode >= 2) 2f else 1f
+    val offset = (ev / step).roundToInt().coerceAtLeast(1)
+    val indices = listOf(
+        (original - offset).coerceAtLeast(range.lower),
+        original.coerceIn(range.lower, range.upper),
+        (original + offset).coerceAtMost(range.upper)
+    ).distinct()
+    if (indices.size != 3) {
+        onComplete(false)
+        return
+    }
+
+    val files = indices.indices.map { File(context.cacheDir, "luma_hdr_$it.jpg").also { f -> f.delete() } }
+    val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+    val oldFlash = capture.flashMode
+
+    fun finish(success: Boolean) {
+        if (!completed.compareAndSet(false, true)) return
+        files.forEach { it.delete() }
+        capture.flashMode = oldFlash
+        val restore = camera.cameraControl.setExposureCompensationIndex(original)
+        restore.addListener({
+            runCatching { restore.get() }
+            mainExecutor.execute { onComplete(success) }
+        }, mainExecutor)
+    }
+
+    fun mergeAndSave() {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(files[1].absolutePath, bounds)
+        check(bounds.outWidth > 0 && bounds.outHeight > 0) { "Invalid HDR reference" }
+        var sample = 1
+        while ((bounds.outWidth.toLong() * bounds.outHeight.toLong()) /
+            (sample.toLong() * sample.toLong()) > 4_000_000L && sample < 8) sample *= 2
+
+        val bitmaps = files.map { file ->
+            BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }) ?: error("Could not decode HDR frame")
+        }
+        var output: Bitmap? = null
+        try {
+            val width = bitmaps[1].width
+            val height = bitmaps[1].height
+            check(bitmaps.all { it.width == width && it.height == height }) { "HDR frame dimensions differ" }
+
+            fun lum(p: Int) = (77 * ((p shr 16) and 255) + 150 * ((p shr 8) and 255) + 29 * (p and 255)) shr 8
+            fun thumb(b: Bitmap) = Bitmap.createScaledBitmap(b, 160, 120, true)
+            fun shift(aBitmap: Bitmap, bBitmap: Bitmap): Pair<Int, Int> {
+                val a = IntArray(160 * 120)
+                val b = IntArray(160 * 120)
+                aBitmap.getPixels(a, 0, 160, 0, 0, 160, 120)
+                bBitmap.getPixels(b, 0, 160, 0, 0, 160, 120)
+                var bestX = 0; var bestY = 0; var best = Double.POSITIVE_INFINITY
+                for (dy in -5..5) for (dx in -5..5) {
+                    var total = 0L; var count = 0
+                    for (y in 12 until 108 step 4) for (x in 12 until 148 step 4) {
+                        total += kotlin.math.abs(lum(a[y * 160 + x]) - lum(b[(y + dy) * 160 + x + dx]))
+                        count++
+                    }
+                    val score = total.toDouble() / count
+                    if (score < best) { best = score; bestX = dx; bestY = dy }
+                }
+                return bestX to bestY
+            }
+            val thumbs = bitmaps.map { thumb(it) }
+            val offsets = try {
+                listOf(shift(thumbs[1], thumbs[0]), 0 to 0, shift(thumbs[1], thumbs[2]))
+                    .map { (x, y) -> (x * width / 160) to (y * height / 120) }
+            } finally { thumbs.forEach { it.recycle() } }
+
+            val minX = offsets.minOf { it.first }; val maxX = offsets.maxOf { it.first }
+            val minY = offsets.minOf { it.second }; val maxY = offsets.maxOf { it.second }
+            val left = maxOf(0, -minX); val top = maxOf(0, -minY)
+            val outW = width - left - maxOf(0, maxX)
+            val outH = height - top - maxOf(0, maxY)
+            check(outW > 32 && outH > 32) { "HDR alignment failed" }
+
+            val evs = indices.map { (it - original) * step }
+            val linear = FloatArray(256) { i ->
+                val s = i / 255f
+                if (s <= 0.04045f) s / 12.92f
+                else Math.pow(((s + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+            }
+            val encode = IntArray(4097) { i ->
+                val v = i / 4096f
+                val s = if (v <= 0.0031308f) v * 12.92f
+                else 1.055f * Math.pow(v.toDouble(), 1.0 / 2.4).toFloat() - 0.055f
+                (s * 255f).roundToInt().coerceIn(0, 255)
+            }
+            output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+            val rows = Array(3) { IntArray(outW) }
+            val result = IntArray(outW)
+            for (y in 0 until outH) {
+                for (f in 0..2) {
+                    bitmaps[f].getPixels(rows[f], 0, outW, left + offsets[f].first,
+                        top + y + offsets[f].second, outW, 1)
+                }
+                for (x in 0 until outW) {
+                    var sr = 0f; var sg = 0f; var sb = 0f; var sw = 0f
+                    for (f in 0..2) {
+                        val p = rows[f][x]
+                        val r = (p shr 16) and 255; val g = (p shr 8) and 255; val b = p and 255
+                        val ySrgb = lum(p) / 255f
+                        val mid = (1f - kotlin.math.abs(ySrgb - 0.5f) * 2f).coerceIn(0.06f, 1f)
+                        val w = mid * mid
+                        val exposure = Math.pow(2.0, evs[f].toDouble()).toFloat()
+                        sr += linear[r] / exposure * w
+                        sg += linear[g] / exposure * w
+                        sb += linear[b] / exposure * w
+                        sw += w
+                    }
+                    fun mapped(v: Float): Int {
+                        val t = (v / sw * 1.18f / (1f + (v / sw) * 0.18f)).coerceIn(0f, 1f)
+                        return encode[(t * 4096f).roundToInt().coerceIn(0, 4096)]
+                    }
+                    result[x] = (255 shl 24) or (mapped(sr) shl 16) or (mapped(sg) shl 8) or mapped(sb)
+                }
+                output!!.setPixels(result, 0, outW, 0, y, outW, 1)
+            }
+
+            val orientation = runCatching {
+                ExifInterface(files[1].absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+            val name = "Luma_HDR_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                if (android.os.Build.VERSION.SDK_INT >= 29) put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Luma Pro Camera")
+            }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("Could not create HDR photo")
+            try {
+                context.contentResolver.openOutputStream(uri, "w")?.use { stream ->
+                    check(output!!.compress(Bitmap.CompressFormat.JPEG, 96, stream)) { "HDR JPEG encoding failed" }
+                } ?: error("Could not save HDR photo")
+                if (orientation != ExifInterface.ORIENTATION_NORMAL) {
+                    context.contentResolver.openFileDescriptor(uri, "rw")?.use { fd ->
+                        ExifInterface(fd.fileDescriptor).apply {
+                            setAttribute(ExifInterface.TAG_ORIENTATION, orientation.toString())
+                            saveAttributes()
+                        }
+                    }
+                }
+                processCapturedJpeg(context, uri, processing)
+            } catch (error: Exception) {
+                context.contentResolver.delete(uri, null, null)
+                throw error
+            }
+        } finally {
+            bitmaps.forEach { if (!it.isRecycled) it.recycle() }
+            output?.let { if (!it.isRecycled) it.recycle() }
+        }
+    }
+
+    fun captureAt(position: Int) {
+        if (position >= indices.size) {
+            Thread({
+                val success = runCatching { mergeAndSave() }
+                    .onFailure { android.util.Log.e("LumaProCamera", "HDR merge failed", it) }
+                    .isSuccess
+                finish(success)
+            }, "LumaHdrMerge").start()
+            return
+        }
+        val future = camera.cameraControl.setExposureCompensationIndex(indices[position])
+        future.addListener({
+            try {
+                future.get()
+                val options = ImageCapture.OutputFileOptions.Builder(files[position]).build()
+                capture.takePicture(options, mainExecutor, object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(output: ImageCapture.OutputFileResults) { captureAt(position + 1) }
+                    override fun onError(exception: ImageCaptureException) {
+                        android.util.Log.e("LumaProCamera", "HDR frame capture failed", exception)
+                        finish(false)
+                    }
+                })
+            } catch (error: Exception) {
+                android.util.Log.e("LumaProCamera", "HDR exposure setup failed", error)
+                finish(false)
+            }
+        }, mainExecutor)
+    }
+
+    capture.flashMode = ImageCapture.FLASH_MODE_OFF
+    captureAt(0)
 }
 
 private data class PhotoProcessingSettings(
