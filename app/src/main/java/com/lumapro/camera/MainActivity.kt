@@ -427,7 +427,7 @@ private fun LumaCameraScreen() {
                     highlights = liveHighlights, shadows = liveShadows
                 )
                 if (nightMode && !videoMode) {
-                    captureNightPhoto(context, capture, ContextCompat.getMainExecutor(context), processing, complete)
+                    if (camera != null) captureNightPhoto(context, camera!!, capture, ContextCompat.getMainExecutor(context), processing, complete) else capturePhoto(context, capture, ContextCompat.getMainExecutor(context), false, processing, complete)
                 } else if (hdrMode > 0 && !videoMode && camera != null && !manualExposureEnabled) {
                     captureHdrPhoto(context, camera!!, capture, ContextCompat.getMainExecutor(context), hdrMode, processing, complete)
                 } else {
@@ -1725,11 +1725,30 @@ private fun developDngToJpeg(
 
 private fun captureNightPhoto(
     context: Context,
+    camera: Camera,
     capture: ImageCapture,
     mainExecutor: Executor,
     processing: PhotoProcessingSettings,
     onComplete: (Boolean) -> Unit
 ) {
+    val exposureState = camera.cameraInfo.exposureState
+    val exposureRange = exposureState.exposureCompensationRange
+    val exposureStep = exposureState.exposureCompensationStep.toFloat()
+    val originalExposure = exposureState.exposureCompensationIndex
+    if (exposureStep <= 0f || originalExposure >= exposureRange.upper) {
+        capturePhoto(context, capture, mainExecutor, false, processing, onComplete)
+        return
+    }
+    // Lift the entire five-frame burst by about +1 EV. The previous implementation
+    // averaged five identical auto-exposure frames, which reduced noise but did not
+    // brighten a dark scene.
+    val nightOffset = (1.0f / exposureStep).roundToInt().coerceAtLeast(1)
+    val nightExposure = (originalExposure + nightOffset).coerceAtMost(exposureRange.upper)
+    if (nightExposure <= originalExposure) {
+        capturePhoto(context, capture, mainExecutor, false, processing, onComplete)
+        return
+    }
+
     val dir = File(context.cacheDir, "luma_night").apply { mkdirs() }
     val frames = (0 until 5).map { File(dir, "frame_$it.jpg").also { file -> file.delete() } }
     val completed = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -1737,7 +1756,17 @@ private fun captureNightPhoto(
     fun finish(success: Boolean) {
         if (completed.compareAndSet(false, true)) {
             frames.forEach { it.delete() }
-            mainExecutor.execute { onComplete(success) }
+            runCatching {
+                camera.cameraControl.setExposureCompensationIndex(originalExposure).also { restore ->
+                    restore.addListener({
+                        runCatching { restore.get() }
+                        mainExecutor.execute { onComplete(success) }
+                    }, mainExecutor)
+                }
+            }.onFailure { error ->
+                android.util.Log.w("LumaProCamera", "Could not restore exposure after Night capture", error)
+                mainExecutor.execute { onComplete(success) }
+            }
         }
     }
 
@@ -2096,7 +2125,16 @@ private fun captureNightPhoto(
         })
     }
 
-    captureNext(0)
+    val exposureFuture = camera.cameraControl.setExposureCompensationIndex(nightExposure)
+    exposureFuture.addListener({
+        try {
+            exposureFuture.get()
+            captureNext(0)
+        } catch (error: Exception) {
+            android.util.Log.e("LumaProCamera", "Could not set Night exposure", error)
+            finish(false)
+        }
+    }, mainExecutor)
 }
 
 
