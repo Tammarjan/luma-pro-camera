@@ -14,6 +14,12 @@ android {
         targetSdk = 34
         versionCode = 4
         versionName = "1.2.0-gcam-ui"
+
+        // This app is being packaged for the user's Redmi 13C 4G (64-bit ARM).
+        // Excluding unused emulator/desktop ABIs keeps each APK much smaller.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildFeatures {
