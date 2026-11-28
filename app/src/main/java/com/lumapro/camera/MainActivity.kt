@@ -676,132 +676,119 @@ private fun LumaCameraScreen() {
             }
         }
 
-        // GCam-inspired camera-first controls: compact top actions and a clean bottom deck.
+        // Google Pixel Camera-inspired layout: minimal top controls, floating zoom,
+        // mode carousel and a centered shutter deck.
         if (hasPermission) {
             Row(
                 modifier = Modifier.align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .background(Color(0x9910141B))
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    modifier = Modifier.size(44.dp).clickable {
+                    modifier = Modifier.size(42.dp).clickable {
                         flashEnabled = !flashEnabled
                         imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
                     },
-                    color = Color(0x553A3E46), shape = CircleShape
+                    color = Color(0x990D0D0D), shape = CircleShape
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             if (flashEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
                             contentDescription = "Flash",
-                            tint = if (flashEnabled) Color(0xFFFFD54F) else Color.White
+                            tint = Color.White
                         )
                     }
                 }
-                QuickCameraChip(when (hdrMode) { 0 -> "HDR OFF"; 1 -> "HDR"; else -> "HDR+" }, true, hdrMode > 0) {
-                    hdrMode = when (hdrMode) { 0 -> 1; 1 -> 2; else -> 0 }
-                }
-                QuickCameraChip(if (captureTimerSeconds == 0) "3S" else "${captureTimerSeconds}S", true, captureTimerSeconds > 0) {
-                    captureTimerSeconds = when (captureTimerSeconds) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }
-                }
-                Surface(
-                    modifier = Modifier.size(44.dp).clickable { showSettings = true },
-                    color = Color(0x553A3E46), shape = CircleShape
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White)
+                    Surface(
+                        modifier = Modifier.size(42.dp).clickable {
+                            hdrMode = when (hdrMode) { 0 -> 1; 1 -> 2; else -> 0 }
+                        },
+                        color = Color(0x990D0D0D), shape = CircleShape
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                when (hdrMode) { 0 -> "HDR"; 1 -> "HDR+"; else -> "HDR++" },
+                                color = if (hdrMode == 0) Color.White else Color(0xFFB9D0FF),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.size(42.dp).clickable {
+                            captureTimerSeconds = when (captureTimerSeconds) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }
+                        },
+                        color = Color(0x990D0D0D), shape = CircleShape
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                if (captureTimerSeconds == 0) "OFF" else "${captureTimerSeconds}s",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.size(42.dp).clickable { showSettings = true },
+                        color = Color(0x990D0D0D), shape = CircleShape
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White)
+                        }
                     }
                 }
             }
         }
 
-        // Camera modes and shutter remain reachable without opening Settings.
+        // Pixel-style bottom camera deck: zoom selector floats above the shutter row.
         if (hasPermission) {
             Column(
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(Color(0xD9101218), RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                    .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp),
+                    .background(Color(0xFF101010))
+                    .padding(top = 10.dp, bottom = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf("NIGHT", "PHOTO", "VIDEO").forEach { mode ->
-                        val selected = when (mode) {
-                            "NIGHT" -> nightMode && !videoMode
-                            "VIDEO" -> videoMode
-                            else -> !nightMode && !videoMode
-                        }
-                        Surface(
-                            modifier = Modifier.padding(horizontal = 5.dp)
-                                .clickable(enabled = !isRecordingVideo && !isCapturing) {
-                                    when (mode) {
-                                        "NIGHT" -> {
-                                            videoMode = false
-                                            nightMode = true
-                                            rawCaptureEnabled = false
-                                            flashEnabled = false
-                                            imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
-                                        }
-                                        "VIDEO" -> {
-                                            nightMode = false
-                                            videoMode = true
-                                        }
-                                        else -> {
-                                            nightMode = false
-                                            videoMode = false
-                                        }
-                                    }
-                                },
-                            color = if (selected) Color(0xFFFFD54F) else Color(0x223A3F48),
-                            shape = RoundedCornerShape(18.dp)
-                        ) {
-                            Text(
-                                mode,
-                                color = if (selected) Color(0xFF171717) else Color.White,
-                                modifier = Modifier.padding(horizontal = 17.dp, vertical = 9.dp),
-                                style = MaterialTheme.typography.labelLarge,
-                                letterSpacing = 0.7.sp
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 13.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     listOf(0.5f, 1f, 2f).filter { it >= minZoomRatio && it <= maxZoomRatio }.forEach { preset ->
-                        QuickCameraChip(
-                            if (preset == 0.5f) "0.5×" else "${preset.toInt()}×",
-                            true,
-                            kotlin.math.abs(zoomRatio - preset) < 0.08f
+                        val active = kotlin.math.abs(zoomRatio - preset) < 0.08f
+                        Surface(
+                            modifier = Modifier.padding(horizontal = 5.dp).size(if (active) 46.dp else 40.dp)
+                                .clickable {
+                                    camera?.cameraControl?.setZoomRatio(preset)
+                                    zoomRatio = preset
+                                },
+                            color = if (active) Color(0xFF30343A) else Color.Transparent,
+                            shape = CircleShape
                         ) {
-                            camera?.cameraControl?.setZoomRatio(preset)
-                            zoomRatio = preset
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    if (preset == 0.5f) "0.5" else "${preset.toInt()}",
+                                    color = if (active) Color(0xFFD7E3FF) else Color.White,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
-                    }
-                    Spacer(Modifier.size(10.dp, 1.dp))
-                    QuickCameraChip(if (aspectRatioWide) "16:9" else "4:3", !isCapturing) {
-                        if (!isCapturing) aspectRatioWide = !aspectRatioWide
                     }
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        modifier = Modifier.size(52.dp).clickable { showGallery = true },
-                        color = Color(0x553A3E46), shape = CircleShape
+                        modifier = Modifier.size(48.dp).clickable { showGallery = true },
+                        color = Color(0xFF292929), shape = RoundedCornerShape(12.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.PhotoLibrary, contentDescription = "Gallery", tint = Color.White)
@@ -809,7 +796,7 @@ private fun LumaCameraScreen() {
                     }
 
                     Button(
-                        modifier = Modifier.size(78.dp),
+                        modifier = Modifier.size(76.dp),
                         enabled = if (videoMode) videoCapture != null else imageCapture != null && !isCapturing && !isRecordingVideo,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
@@ -876,23 +863,78 @@ private fun LumaCameraScreen() {
                     }
 
                     Surface(
-                        modifier = Modifier.size(52.dp).clickable(enabled = !isRecordingVideo) {
+                        modifier = Modifier.size(48.dp).clickable(enabled = !isRecordingVideo) {
                             if (!isRecordingVideo) {
                                 lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
                                     CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
                             }
                         },
-                        color = Color(0x553A3E46), shape = CircleShape
+                        color = Color(0xFF292929), shape = RoundedCornerShape(12.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text("↻", color = Color.White, style = MaterialTheme.typography.headlineSmall)
                         }
                     }
                 }
+
                 if (isRecordingVideo) {
-                    Text("● RECORDING · ${recordingSeconds}s", color = Color(0xFFFF5252), style = MaterialTheme.typography.labelSmall)
-                } else if (nightMode) {
-                    Text("5-FRAME NIGHT MERGE", color = Color(0xFFB8BEC8), style = MaterialTheme.typography.labelSmall)
+                    Text("●  ${recordingSeconds}s", color = Color(0xFFFF5252), style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(top = 8.dp))
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 17.dp, start = 10.dp, end = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf("NIGHT SIGHT", "CAMERA", "VIDEO").forEach { mode ->
+                        val selected = when (mode) {
+                            "NIGHT SIGHT" -> nightMode && !videoMode
+                            "VIDEO" -> videoMode
+                            else -> !nightMode && !videoMode
+                        }
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                                .clickable(enabled = !isRecordingVideo && !isCapturing) {
+                                    when (mode) {
+                                        "NIGHT SIGHT" -> {
+                                            videoMode = false
+                                            nightMode = true
+                                            rawCaptureEnabled = false
+                                            flashEnabled = false
+                                            imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
+                                        }
+                                        "VIDEO" -> {
+                                            nightMode = false
+                                            videoMode = true
+                                        }
+                                        else -> {
+                                            nightMode = false
+                                            videoMode = false
+                                        }
+                                    }
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                mode,
+                                color = if (selected) Color(0xFFD7E3FF) else Color(0xFF9AA0A6),
+                                style = MaterialTheme.typography.labelMedium,
+                                letterSpacing = 0.5.sp
+                            )
+                            Spacer(Modifier.height(5.dp))
+                            if (selected) {
+                                Box(Modifier.size(4.dp).background(Color(0xFFD7E3FF), CircleShape))
+                            } else {
+                                Spacer(Modifier.height(4.dp))
+                            }
+                        }
+                    }
+                }
+                if (nightMode && !isRecordingVideo) {
+                    Text("NIGHT SIGHT", color = Color(0xFF9AA0A6),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(top = 6.dp))
                 }
             }
         }
