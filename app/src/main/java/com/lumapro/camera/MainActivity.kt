@@ -2,6 +2,7 @@ package com.lumapro.camera
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.MediaStore
@@ -80,6 +81,9 @@ private fun PixelCameraScreen() {
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         hasPermission = it
     }
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let { context.startActivity(Intent(Intent.ACTION_VIEW, it)) }
+    }
     var mode by remember { mutableStateOf(CaptureMode.CAMERA) }
     var flashOn by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -146,8 +150,7 @@ private fun PixelCameraScreen() {
                     flashOn = !flashOn
                     imageCapture?.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
                 }
-                Text("HDR", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .32f)).clickable { }.padding(horizontal = 15.dp, vertical = 9.dp))
+                Spacer(Modifier.width(42.dp))
                 TopCircleButton(Icons.Default.Settings, "Settings") { showSettings = !showSettings }
             }
             if (showSettings) {
@@ -187,7 +190,7 @@ private fun PixelCameraScreen() {
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF34363A)).clickable { }) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF34363A)).clickable { galleryLauncher.launch("image/*") }) {
                         Text("▧", color = Color.White, fontSize = 24.sp, modifier = Modifier.align(Alignment.Center))
                     }
                     Box(Modifier.size(78.dp).clip(CircleShape).background(if (isRecording) Color(0xFFFF4545) else Color.White).clickable {
