@@ -1395,13 +1395,20 @@ private fun applyChromaNoiseReduction(
     val bottom = IntArray(width)
     val outputRow = IntArray(width)
     val amount = strength.coerceIn(0f, 1f)
+    val detailAmount = (
+        sharpening.coerceIn(0f, 1f) * 0.48f +
+        texture.coerceIn(0f, 1f) * 0.24f +
+        clarity.coerceIn(0f, 1f) * 0.20f
+    ).coerceAtMost(0.72f)
+    if (amount <= 0.001f && detailAmount <= 0.001f &&
+        highlights <= 0.001f && shadows <= 0.001f
+    ) return
 
-    // A 3x3 edge-aware bilateral pass reduces both luminance grain and chroma
-    // speckle. Unlike the previous fixed cross blur, every neighbour is weighted
-    // by its luminance similarity so strong edges are not averaged together.
+    // Zero denoise now means a true no-op: do not soften the stock JPEG by default.
+    // Increase smoothing only in proportion to the user's denoise setting.
     val noiseSigma = 7f + amount * 20f
-    val lumaBlend = 0.20f + amount * 0.55f
-    val chromaBlend = 0.40f + amount * 0.48f
+    val lumaBlend = amount * 0.75f
+    val chromaBlend = amount * 0.88f
     val sigmaSquared = noiseSigma * noiseSigma
 
     fun luma(pixel: Int): Float {
@@ -1469,11 +1476,6 @@ private fun applyChromaNoiseReduction(
             // the original noisy pixels before smoothing.
             val localAverage = neighbourLuma / neighbourCount.coerceAtLeast(1)
             val edgeDetail = centerY - localAverage
-            val detailAmount = (
-                sharpening.coerceIn(0f, 1f) * 0.48f +
-                texture.coerceIn(0f, 1f) * 0.24f +
-                clarity.coerceIn(0f, 1f) * 0.20f
-            ).coerceAtMost(0.72f)
             var finalY = filteredY + edgeDetail * detailAmount
 
             // Restrained single-frame tone shaping. Clipped highlights cannot be
