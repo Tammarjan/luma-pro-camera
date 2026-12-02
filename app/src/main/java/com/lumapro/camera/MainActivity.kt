@@ -168,6 +168,55 @@ class MainActivity : ComponentActivity() {
 
 private data class GalleryPhoto(val uri: Uri, val name: String)
 
+
+@Composable
+private fun MiuiSettingsSection(title: String) {
+    Text(title, color = Color(0xFF9296A3), fontSize = 13.sp,
+        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+}
+
+@Composable
+private fun MiuiSettingsToggleRow(
+    title: String,
+    subtitle: String?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }.padding(vertical = 17.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(end = 14.dp)) {
+            Text(title, color = Color(0xFF171717), fontSize = 17.sp)
+            if (subtitle != null) {
+                Spacer(Modifier.height(3.dp))
+                Text(subtitle, color = Color(0xFF777777), fontSize = 13.sp, lineHeight = 17.sp)
+            }
+        }
+        androidx.compose.material3.Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun MiuiSettingsValueRow(
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+    subtitle: String? = null
+) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 17.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Color(0xFF171717), fontSize = 17.sp, modifier = Modifier.weight(1f))
+            if (value.isNotEmpty()) Text(value, color = Color(0xFF929292), fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            Text("›", color = Color(0xFFB5B5B5), fontSize = 26.sp, modifier = Modifier.padding(start = 10.dp))
+        }
+        if (subtitle != null) {
+            Spacer(Modifier.height(3.dp))
+            Text(subtitle, color = Color(0xFF777777), fontSize = 13.sp, lineHeight = 17.sp)
+        }
+    }
+}
+
 @Composable
 private fun LumaCameraScreen() {
     val context = LocalContext.current
@@ -175,6 +224,22 @@ private fun LumaCameraScreen() {
     var showGallery by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showMoreModes by remember { mutableStateOf(false) }
+    val miuiPrefs = remember(context) { context.getSharedPreferences("miui_camera_settings", Context.MODE_PRIVATE) }
+    var settingsChooser by remember { mutableStateOf<String?>(null) }
+    var smartSuggestionsEnabled by remember { mutableStateOf(miuiPrefs.getBoolean("smart_suggestions", true)) }
+    var notifyOrientation by remember { mutableStateOf(miuiPrefs.getBoolean("notify_orientation", false)) }
+    var mirrorFrontCamera by remember { mutableStateOf(miuiPrefs.getBoolean("mirror_front_camera", true)) }
+    var tapToTakePhoto by remember { mutableStateOf(miuiPrefs.getBoolean("tap_to_take_photo", false)) }
+    var autoFrameRate by remember { mutableStateOf(miuiPrefs.getBoolean("auto_frame_rate", true)) }
+    var volumeButtonFunction by remember { mutableStateOf(miuiPrefs.getString("volume_button_function", "Timer (2s)") ?: "Timer (2s)") }
+    var shootWithScreenOff by remember { mutableStateOf(miuiPrefs.getBoolean("shoot_with_screen_off", false)) }
+    var preserveSettings by remember { mutableStateOf(miuiPrefs.getBoolean("preserve_settings", true)) }
+    var customShutterSound by remember { mutableStateOf(miuiPrefs.getString("custom_shutter_sound", "Default") ?: "Default") }
+    var saveLocationInfo by remember { mutableStateOf(miuiPrefs.getBoolean("save_location_info", true)) }
+    var shutterSoundEnabled by remember { mutableStateOf(miuiPrefs.getBoolean("shutter_sound", true)) }
+    var antiBanding by remember { mutableStateOf(miuiPrefs.getString("anti_banding", "50 Hz") ?: "50 Hz") }
+    var pictureQuality by remember { mutableStateOf(miuiPrefs.getString("picture_quality", "High") ?: "High") }
+    var videoEncoder by remember { mutableStateOf(miuiPrefs.getString("video_encoder", "H.264 High compatibility") ?: "H.264 High compatibility") }
     var cameraPanelTab by remember { mutableIntStateOf(0) }
     var focusedAdjustment by remember { mutableStateOf<String?>(null) }
     var galleryPhotos by remember { mutableStateOf<List<GalleryPhoto>>(emptyList()) }
@@ -241,7 +306,7 @@ private fun LumaCameraScreen() {
     var isCapturing by remember { mutableStateOf(false) }
     var showCaptureFlash by remember { mutableStateOf(false) }
     var captureTimerSeconds by remember { mutableIntStateOf(0) }
-    var jpegQuality by remember { mutableIntStateOf(100) }
+    var jpegQuality by remember { mutableIntStateOf(when (pictureQuality) { "Low" -> 80; "Standard" -> 90; else -> 100 }) }
     var maximizeQuality by remember { mutableStateOf(false) }
     var aspectRatioWide by remember { mutableStateOf(false) }
     var fullResolutionEnabled by remember { mutableStateOf(false) }
@@ -913,158 +978,147 @@ private fun LumaCameraScreen() {
         if (showSettings) {
             Dialog(onDismissRequest = { showSettings = false }) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 720.dp)
-                        .background(Color(0xFF12151B), RoundedCornerShape(26.dp))
-                        .padding(16.dp).verticalScroll(rememberScrollState())
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 760.dp)
+                        .background(Color.White, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Settings", color = Color.White, style = MaterialTheme.typography.headlineSmall)
-                        QuickCameraChip("DONE", true) { showSettings = false }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("‹", color = Color(0xFF202124), fontSize = 34.sp,
+                            modifier = Modifier.clickable { showSettings = false }.padding(end = 20.dp))
+                        Text("Camera settings", color = Color(0xFF202124), fontSize = 25.sp)
                     }
-                    Text("Fine-tune the live camera. Pick any image control to open its focused preview adjustment.", color = Color(0xFFB8BEC8), style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(10.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("IMAGE", "PRO", "TOOLS").forEachIndexed { index, label ->
-                            val active = cameraPanelTab == index
-                            Surface(Modifier.weight(1f).clickable { cameraPanelTab = index }, color = if (active) Color(0xFFFFD54F) else Color(0x55333333), shape = RoundedCornerShape(10.dp)) {
-                                Text(label, color = if (active) Color.Black else Color.White, modifier = Modifier.padding(vertical = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                            }
-                        }
+                    Spacer(Modifier.height(30.dp))
+                    MiuiSettingsSection("CAMERA")
+                    MiuiSettingsValueRow("Smart suggestions", "", onClick = { settingsChooser = "smart" })
+                    MiuiSettingsToggleRow("Notify about orientation",
+                        "Get a directional prompt when your device is parallel to the ground",
+                        notifyOrientation) {
+                        notifyOrientation = it
+                        miuiPrefs.edit().putBoolean("notify_orientation", it).apply()
                     }
+                    MiuiSettingsValueRow("Picture quality", pictureQuality, onClick = { settingsChooser = "quality" })
+                    MiuiSettingsToggleRow("Mirror front camera", null, mirrorFrontCamera) {
+                        mirrorFrontCamera = it
+                        miuiPrefs.edit().putBoolean("mirror_front_camera", it).apply()
+                    }
+                    MiuiSettingsToggleRow("Tap to take a photo", "Tap the preview screen to take a photo",
+                        tapToTakePhoto) {
+                        tapToTakePhoto = it
+                        miuiPrefs.edit().putBoolean("tap_to_take_photo", it).apply()
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    MiuiSettingsSection("VIDEO")
+                    MiuiSettingsToggleRow("Auto frame rate",
+                        "Reduce frame rate for videos in low light or high temperature environments automatically",
+                        autoFrameRate) {
+                        autoFrameRate = it
+                        miuiPrefs.edit().putBoolean("auto_frame_rate", it).apply()
+                    }
+                    MiuiSettingsValueRow("Video encoder", videoEncoder, onClick = { settingsChooser = "encoder" })
+                    Spacer(Modifier.height(22.dp))
+                    Divider(color = Color(0xFFE8E8E8), thickness = 1.dp)
+                    Spacer(Modifier.height(22.dp))
+                    MiuiSettingsSection("GENERAL SETTINGS")
+                    MiuiSettingsValueRow("Volume buttons function", volumeButtonFunction,
+                        onClick = { settingsChooser = "volume" })
+                    MiuiSettingsToggleRow("Shoot with screen off",
+                        "When taking photos or video, screen will turn off after 3 minutes of inactivity",
+                        shootWithScreenOff) {
+                        shootWithScreenOff = it
+                        miuiPrefs.edit().putBoolean("shoot_with_screen_off", it).apply()
+                    }
+                    MiuiSettingsValueRow("Preserve settings",
+                        if (preserveSettings) "On" else "Off", onClick = { settingsChooser = "preserve" },
+                        subtitle = "Preserve the previously used mode rather than automatically reset to default preferences")
+                    MiuiSettingsValueRow("Custom shutter sound", customShutterSound,
+                        onClick = { settingsChooser = "sound" })
+                    MiuiSettingsToggleRow("Save location info", null, saveLocationInfo) {
+                        saveLocationInfo = it
+                        miuiPrefs.edit().putBoolean("save_location_info", it).apply()
+                    }
+                    MiuiSettingsToggleRow("Shutter sound", null, shutterSoundEnabled) {
+                        shutterSoundEnabled = it
+                        miuiPrefs.edit().putBoolean("shutter_sound", it).apply()
+                    }
+                    MiuiSettingsValueRow("Anti banding", antiBanding, onClick = { settingsChooser = "banding" })
+                    MiuiSettingsValueRow("Restore default settings", "", onClick = {
+                        miuiPrefs.edit().clear().apply()
+                        smartSuggestionsEnabled = true
+                        notifyOrientation = false
+                        mirrorFrontCamera = true
+                        tapToTakePhoto = false
+                        autoFrameRate = true
+                        volumeButtonFunction = "Timer (2s)"
+                        shootWithScreenOff = false
+                        preserveSettings = true
+                        customShutterSound = "Default"
+                        saveLocationInfo = true
+                        shutterSoundEnabled = true
+                        antiBanding = "50 Hz"
+                        pictureQuality = "High"
+                        videoEncoder = "H.264 High compatibility"
+                        jpegQuality = 100
+                        flashEnabled = false
+                        gridEnabled = false
+                        hdrMode = 0
+                        captureTimerSeconds = 0
+                        aspectRatioWide = false
+                        fullResolutionEnabled = false
+                        videoMode = false
+                        nightMode = false
+                        Toast.makeText(context, "Camera settings restored", Toast.LENGTH_SHORT).show()
+                    })
+                    Spacer(Modifier.height(18.dp))
+                    Text("Luma Pro Camera • MIUI 14 settings layout reference",
+                        color = Color(0xFF929292), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        if (settingsChooser != null) {
+            val key = settingsChooser
+            val options = when (key) {
+                "smart" -> listOf("On", "Off")
+                "quality" -> listOf("Low", "Standard", "High")
+                "encoder" -> listOf("H.264 High compatibility", "H.265 High efficiency")
+                "volume" -> listOf("Shutter", "Timer (2s)")
+                "preserve" -> listOf("On", "Off")
+                "sound" -> listOf("Default", "Silent")
+                "banding" -> listOf("Auto", "50 Hz", "60 Hz")
+                else -> emptyList()
+            }
+            Dialog(onDismissRequest = { settingsChooser = null }) {
+                Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(18.dp)) {
+                    Text(when (key) {
+                        "smart" -> "Smart suggestions"
+                        "quality" -> "Picture quality"
+                        "encoder" -> "Video encoder"
+                        "volume" -> "Volume buttons function"
+                        "preserve" -> "Preserve settings"
+                        "sound" -> "Custom shutter sound"
+                        else -> "Anti banding"
+                    }, color = Color(0xFF202124), style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(10.dp))
-                    when (cameraPanelTab) {
-                        0 -> {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Column {
-                                    Text("IMAGE TUNING", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                                    Text("Choose a control to adjust it over the live viewfinder",
-                                        color = Color(0xFFB8BEC8), style = MaterialTheme.typography.bodySmall)
+                    options.forEach { option ->
+                        Surface(Modifier.fillMaxWidth().clickable {
+                            when (key) {
+                                "smart" -> { smartSuggestionsEnabled = option == "On"; miuiPrefs.edit().putBoolean("smart_suggestions", smartSuggestionsEnabled).apply() }
+                                "quality" -> {
+                                    pictureQuality = option
+                                    jpegQuality = when (option) { "Low" -> 80; "Standard" -> 90; else -> 100 }
+                                    miuiPrefs.edit().putString("picture_quality", option).apply()
                                 }
-                                QuickCameraChip("RESET", true) {
-                                    liveBrightness = 0f; liveContrast = 0f; liveSaturation = 0f
-                                    liveWarmth = 0f; liveTint = 0f; liveDenoise = 0f
-                                    liveSharpening = 0f; liveClarity = 0f; liveTexture = 0f
-                                    liveHighlights = 0f; liveShadows = 0f; hdrMode = 0
-                                    selectedLiveLook = "STANDARD"
-                                }
+                                "encoder" -> { videoEncoder = option; miuiPrefs.edit().putString("video_encoder", option).apply() }
+                                "volume" -> { volumeButtonFunction = option; miuiPrefs.edit().putString("volume_button_function", option).apply() }
+                                "preserve" -> { preserveSettings = option == "On"; miuiPrefs.edit().putBoolean("preserve_settings", preserveSettings).apply() }
+                                "sound" -> { customShutterSound = option; miuiPrefs.edit().putString("custom_shutter_sound", option).apply() }
+                                "banding" -> { antiBanding = option; miuiPrefs.edit().putString("anti_banding", option).apply() }
                             }
-                            Spacer(Modifier.height(12.dp))
-                            AdjustmentSettingRow("Brightness", "Exposure look", String.format(Locale.US, "%+.0f%%", liveBrightness * 100f)) {
-                                focusedAdjustment = "brightness"; showSettings = false
-                            }
-                            AdjustmentSettingRow("Contrast", "Deepen or soften tonal range", String.format(Locale.US, "%+.0f%%", liveContrast * 100f)) {
-                                focusedAdjustment = "contrast"; showSettings = false
-                            }
-                            AdjustmentSettingRow("Saturation", "Color intensity", String.format(Locale.US, "%+.0f%%", liveSaturation * 100f)) {
-                                focusedAdjustment = "saturation"; showSettings = false
-                            }
-                            AdjustmentSettingRow("Warmth", "Cool to warm color balance", String.format(Locale.US, "%+.0f%%", liveWarmth * 100f)) {
-                                focusedAdjustment = "warmth"; showSettings = false
-                            }
-                            AdjustmentSettingRow("Tint", "Green to magenta balance", String.format(Locale.US, "%+.0f%%", liveTint * 100f)) {
-                                focusedAdjustment = "tint"; showSettings = false
-                            }
-                            AdjustmentSettingRow("Denoise", "Reduce image noise", "${(liveDenoise * 100f).roundToInt()}%") {
-                                focusedAdjustment = "denoise"; showSettings = false
-                            }
-                            AdjustmentSettingRow("Sharpening", "Enhance edge definition", "${(liveSharpening * 100f).roundToInt()}%") {
-                                focusedAdjustment = "sharpening"; showSettings = false
-                            }
-                            AdjustmentSettingRow("Clarity", "Local contrast", "${(liveClarity * 100f).roundToInt()}%") {
-                                focusedAdjustment = "clarity"; showSettings = false
-                            }
-                            AdjustmentSettingRow("Texture", "Fine detail intensity", "${(liveTexture * 100f).roundToInt()}%") {
-                                focusedAdjustment = "texture"; showSettings = false
-                            }
-                            AdjustmentSettingRow("Highlights", "Recover bright areas", "${(liveHighlights * 100f).roundToInt()}%") {
-                                focusedAdjustment = "highlights"; showSettings = false
-                            }
-                            AdjustmentSettingRow("Shadows", "Lift dark areas", "${(liveShadows * 100f).roundToInt()}%") {
-                                focusedAdjustment = "shadows"; showSettings = false
-                            }
-                            Spacer(Modifier.height(10.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { importConfigLauncher.launch(arrayOf("application/json", "text/json", "*/*")) },
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF303640), contentColor = Color.White)) {
-                                    Text("IMPORT PRESET")
-                                }
-                                Button(onClick = { exportConfigLauncher.launch("LumaCamera-${selectedLiveLook.replace(' ', '-')}.json") },
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD54F), contentColor = Color(0xFF171717))) {
-                                    Text("SAVE PRESET")
-                                }
-                            }
-                            Text("HDR mode is controlled from the HDR button on the camera screen: OFF → HDR → HDR+.",
-                                color = Color(0xFFB8BEC8), style = MaterialTheme.typography.bodySmall)
+                            settingsChooser = null
+                        }, color = Color.White) {
+                            Text(option, color = Color(0xFF202124), modifier = Modifier.fillMaxWidth().padding(vertical = 13.dp))
                         }
-                        1 -> {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("EXPOSURE COMPENSATION", color = Color.White)
-                                Text("EV $exposureIndex", color = Color(0xFFFFD54F))
-                            }
-                            if (exposureMax > exposureMin) Slider(value = exposureIndex.toFloat().coerceIn(exposureMin.toFloat(), exposureMax.toFloat()), onValueChange = { val v = it.roundToInt().coerceIn(exposureMin, exposureMax); exposureIndex = v; camera?.cameraControl?.setExposureCompensationIndex(v) }, valueRange = exposureMin.toFloat()..exposureMax.toFloat(), steps = (exposureMax - exposureMin - 1).coerceAtLeast(0))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("WHITE BALANCE", color = Color.White)
-                                QuickCameraChip(whiteBalanceName(selectedWbMode), camera != null) {
-                                    val modes = supportedWbModes
-                                    if (modes.isNotEmpty()) { val current = modes.indexOf(selectedWbMode).coerceAtLeast(0); selectedWbMode = modes[(current + 1) % modes.size]; setWhiteBalance(camera, selectedWbMode) }
-                                }
-                            }
-                            QuickCameraChip(if (maximizeQuality) "MAXIMUM QUALITY" else "LOW LATENCY", true) { maximizeQuality = !maximizeQuality }
-                            Text("CAMERA HARDWARE DIAGNOSTICS", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                            Text(hardwareDiagnosticReport, color = Color(0xFFB8BEC8), style = MaterialTheme.typography.bodySmall)
-                            if (standardPhotoModeLabel != null) {
-                                Text("STANDARD PHOTO • $standardPhotoModeLabel", color = Color(0xFFB8BEC8), style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (fullResolutionModeLabel != null) {
-                                QuickCameraChip(if (fullResolutionEnabled) "FULL RESOLUTION ON • $fullResolutionModeLabel" else "FULL RESOLUTION • $fullResolutionModeLabel", !isCapturing) {
-                                    if (!isCapturing) fullResolutionEnabled = !fullResolutionEnabled
-                                }
-                                Text("Uses the largest supported JPEG stream. Capture may take longer and low-light quality can vary.", color = Color(0xFFB8BEC8), style = MaterialTheme.typography.bodySmall)
-                            } else {
-                                Text("Full-resolution mode is not exposed by this camera configuration.", color = Color(0xFFB8BEC8), style = MaterialTheme.typography.bodySmall)
-                            }
-                            Text("JPEG QUALITY $jpegQuality%", color = Color.White)
-                            Slider(value = jpegQuality.toFloat(), onValueChange = { jpegQuality = it.roundToInt().coerceIn(70, 100) }, valueRange = 70f..100f, steps = 29)
-                            if (rawJpegSupported) QuickCameraChip(if (rawCaptureEnabled) "RAW + JPEG ON" else "RAW + JPEG OFF", true) { rawCaptureEnabled = !rawCaptureEnabled }
-                            if (manualSensorSupported) {
-                                QuickCameraChip(if (manualExposureEnabled) "MANUAL EXPOSURE ON" else "MANUAL EXPOSURE OFF", true) {
-                                    manualExposureEnabled = !manualExposureEnabled
-                                    setManualExposure(camera, manualExposureEnabled, isoValue, shutterValueNs)
-                                }
-                                Text("ISO $isoValue", color = Color.White)
-                                Slider(value = isoValue.toFloat(), onValueChange = { isoValue = it.roundToInt().coerceIn(isoMin, isoMax); if (manualExposureEnabled) setManualExposure(camera, true, isoValue, shutterValueNs) }, valueRange = isoMin.toFloat()..isoMax.toFloat(), enabled = manualExposureEnabled && isoMax > isoMin)
-                            }
-                        }
-                        else -> {
-                            Button(
-                                onClick = { if (!rawDeveloping) rawDevelopLauncher.launch(arrayOf("image/x-adobe-dng", "application/octet-stream", "*/*")) },
-                                enabled = !rawDeveloping,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD54F), contentColor = Color(0xFF171717))
-                            ) {
-                                Text(if (rawDeveloping) "DEVELOPING RAW…" else "DEVELOP DNG → JPEG")
-                            }
-                            Text(
-                                "Open a Luma DNG file to develop its Bayer sensor data into a full-resolution JPEG. The original DNG is kept unchanged.",
-                                color = Color(0xFFB8BEC8), style = MaterialTheme.typography.bodySmall
-                            )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                QuickCameraChip(if (gridEnabled) "GRID ON" else "GRID", true) { gridEnabled = !gridEnabled }
-                                QuickCameraChip(if (histogramEnabled) "HISTOGRAM ON" else "HISTOGRAM", true) { histogramEnabled = !histogramEnabled }
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                QuickCameraChip(if (zebraEnabled) "ZEBRA ON" else "ZEBRA", true) { zebraEnabled = !zebraEnabled }
-                                QuickCameraChip(if (peakingEnabled) "FOCUS PEAKING ON" else "FOCUS PEAKING", true) { peakingEnabled = !peakingEnabled }
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                QuickCameraChip(if (levelEnabled) "LEVEL ON" else "LEVEL", true) { levelEnabled = !levelEnabled }
-                                QuickCameraChip(if (focusLockEnabled) "AE/AF LOCK" else "AE/AF AUTO", camera != null) { focusLockEnabled = !focusLockEnabled; setFocusLock(camera, focusLockEnabled) }
-                            }
-                            QuickCameraChip(if (aspectRatioWide) "16:9" else "4:3", !isCapturing) { if (!isCapturing) aspectRatioWide = !aspectRatioWide }
-                        }
+                        Divider(color = Color(0xFFEDEDED))
                     }
                 }
             }
