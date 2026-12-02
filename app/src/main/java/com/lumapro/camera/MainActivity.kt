@@ -21,6 +21,7 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import android.media.ExifInterface
+import android.media.MediaFormat
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -145,12 +146,12 @@ import coil.compose.AsyncImage
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
-    var volumeCaptureAction: (() -> Unit)? = null
+    var volumeKeyAction: ((Int) -> Boolean)? = null
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if ((keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP) && volumeCaptureAction != null) {
-            volumeCaptureAction?.invoke()
-            return true
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+            val action = volumeKeyAction
+            if (action != null && action(keyCode)) return true
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -509,9 +510,9 @@ private fun LumaCameraScreen() {
         val activeCamera = camera
         if (activeCamera != null) {
             val mode = when (antiBanding) {
+                "Off" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_OFF
                 "50 Hz" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ
                 "60 Hz" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_60HZ
-                "Auto" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO
                 else -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO
             }
             runCatching {
@@ -526,8 +527,24 @@ private fun LumaCameraScreen() {
         }
     }
     SideEffect {
-        (context as? MainActivity)?.volumeCaptureAction =
-            if (hasPermission) { { performCapture(if (volumeButtonFunction == "Timer (2s)") 2 else -1) } } else null
+        (context as? MainActivity)?.volumeKeyAction =
+            if (!hasPermission || volumeButtonFunction == "Volume") null
+            else { keyCode ->
+                when (volumeButtonFunction) {
+                    "Zoom" -> {
+                        val activeCamera = camera
+                        if (activeCamera == null) false else {
+                            val factor = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 1.12f else 0.89f
+                            val nextZoom = (zoomRatio * factor).coerceIn(minZoomRatio, maxZoomRatio)
+                            activeCamera.cameraControl.setZoomRatio(nextZoom)
+                            zoomRatio = nextZoom
+                            true
+                        }
+                    }
+                    "Shutter" -> { performCapture(-1); true }
+                    else -> { performCapture(2); true }
+                }
+            }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
@@ -552,6 +569,8 @@ private fun LumaCameraScreen() {
                 liveProcessingEnabled = (kotlin.math.abs(liveBrightness) > 0.001f || kotlin.math.abs(liveContrast) > 0.001f || kotlin.math.abs(liveSaturation) > 0.001f || kotlin.math.abs(liveWarmth) > 0.001f || kotlin.math.abs(liveTint) > 0.001f || liveDenoise > 0.001f || liveSharpening > 0.001f || liveClarity > 0.001f || liveTexture > 0.001f || liveHighlights > 0.001f || liveShadows > 0.001f || hdrStrength > 0.001f),
                 jpegQuality = jpegQuality,
                 antiBanding = antiBanding,
+                autoFrameRate = autoFrameRate,
+                videoEncoder = videoEncoder,
                 maximizeQuality = maximizeQuality,
                 rawCaptureEnabled = rawCaptureEnabled,
                 aspectRatioWide = aspectRatioWide,
@@ -1103,11 +1122,11 @@ private fun LumaCameraScreen() {
             val options = when (key) {
                 "smart" -> listOf("On", "Off")
                 "quality" -> listOf("Low", "Standard", "High")
-                "encoder" -> listOf("H.264 High compatibility")
-                "volume" -> listOf("Shutter", "Timer (2s)")
+                "encoder" -> listOf("H.264 High compatibility", "H.265 High performance")
+                "volume" -> listOf("Shutter", "Timer (2s)", "Zoom", "Volume")
                 "preserve" -> listOf("On", "Off")
-                "sound" -> listOf("Default", "Silent")
-                "banding" -> listOf("Auto", "50 Hz", "60 Hz")
+                "sound" -> listOf("Default", "Retro", "Modern", "Film")
+                "banding" -> listOf("Off", "50 Hz", "60 Hz", "Auto")
                 else -> emptyList()
             }
             Dialog(onDismissRequest = { settingsChooser = null }) {
@@ -2171,6 +2190,8 @@ private fun CameraPreview(
     liveProcessingEnabled: Boolean,
     jpegQuality: Int,
     antiBanding: String,
+    autoFrameRate: Boolean,
+    videoEncoder: String,
     maximizeQuality: Boolean,
     rawCaptureEnabled: Boolean,
     aspectRatioWide: Boolean,
@@ -2229,7 +2250,7 @@ private fun CameraPreview(
         factory = { previewView }
     )
 
-    DisposableEffect(previewView, lifecycleOwner, lensFacing, videoMode, cameraRestartToken, jpegQuality, maximizeQuality, rawCaptureEnabled, aspectRatioWide, fullResolutionEnabled, analysisEnabled) {
+    DisposableEffect(previewView, lifecycleOwner, lensFacing, videoMode, cameraRestartToken, jpegQuality, antiBanding, autoFrameRate, videoEncoder, maximizeQuality, rawCaptureEnabled, aspectRatioWide, fullResolutionEnabled, analysisEnabled) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         val executor = ContextCompat.getMainExecutor(context)
         val analysisExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -2389,6 +2410,7 @@ private fun CameraPreview(
                     false
                 )
                 val antibandingMode = when (antiBanding) {
+                    "Off" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_OFF
                     "50 Hz" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ
                     "60 Hz" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_60HZ
                     else -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO
@@ -2426,10 +2448,42 @@ private fun CameraPreview(
                 // is in PHOTO mode adds another camera stream without providing any benefit.
                 // Recreate it only after the user switches to VIDEO mode.
                 val video: VideoCapture<Recorder>? = if (videoMode) {
-                    val recorder = Recorder.Builder()
-                        .setQualitySelector(QualitySelector.from(Quality.UHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)))
-                        .build()
-                    VideoCapture.withOutput(recorder)
+                    val qualitySelector = QualitySelector.from(
+                        Quality.UHD,
+                        FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)
+                    )
+                    val requestedMime = if (videoEncoder.startsWith("H.265")) {
+                        MediaFormat.MIMETYPE_VIDEO_HEVC
+                    } else {
+                        MediaFormat.MIMETYPE_VIDEO_AVC
+                    }
+                    val recorder = runCatching {
+                        Recorder.Builder()
+                            .setQualitySelector(qualitySelector)
+                            .setVideoMimeType(requestedMime)
+                            .build()
+                    }.getOrElse { error ->
+                        if (requestedMime != MediaFormat.MIMETYPE_VIDEO_HEVC) throw error
+                        android.util.Log.w("LumaProCamera", "H.265 unavailable; falling back to H.264", error)
+                        ContextCompat.getMainExecutor(context).execute {
+                            Toast.makeText(context, "H.265 unavailable; recording with H.264", Toast.LENGTH_LONG).show()
+                        }
+                        Recorder.Builder()
+                            .setQualitySelector(qualitySelector)
+                            .setVideoMimeType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                            .build()
+                    }
+                    val videoBuilder = VideoCapture.Builder(recorder)
+                    val fpsRanges = camera2Info.getCameraCharacteristic(
+                        CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES
+                    )?.toList().orEmpty()
+                    val targetRange = if (autoFrameRate) {
+                        fpsRanges.filter { it.upper == 30 && it.lower < 30 }.minByOrNull { it.lower }
+                    } else {
+                        fpsRanges.firstOrNull { it.lower == 30 && it.upper == 30 }
+                    }
+                    targetRange?.let { videoBuilder.setTargetFrameRate(it) }
+                    videoBuilder.build()
                 } else {
                     null
                 }
