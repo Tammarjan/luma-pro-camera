@@ -101,6 +101,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Divider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -466,13 +467,13 @@ private fun LumaCameraScreen() {
         ActivityResultContracts.RequestPermission()
     ) { granted -> hasPermission = granted }
 
-    val performCapture: () -> Unit = {
+    val performCapture: (Int) -> Unit = { timerOverrideSeconds ->
         val capture = imageCapture
         if (capture != null && !isCapturing) {
             isCapturing = true
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             cameraScope.launch {
-                timerCountdown = captureTimerSeconds
+                timerCountdown = if (timerOverrideSeconds >= 0) timerOverrideSeconds else captureTimerSeconds
                 while (timerCountdown > 0) {
                     delay(1000)
                     timerCountdown -= 1
@@ -504,9 +505,29 @@ private fun LumaCameraScreen() {
             }
         }
     }
+    LaunchedEffect(camera, antiBanding) {
+        val activeCamera = camera
+        if (activeCamera != null) {
+            val mode = when (antiBanding) {
+                "50 Hz" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ
+                "60 Hz" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_60HZ
+                "Auto" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO
+                else -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO
+            }
+            runCatching {
+                Camera2CameraControl.from(activeCamera.cameraControl).setCaptureRequestOptions(
+                    CaptureRequestOptions.Builder()
+                        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, mode)
+                        .build()
+                )
+            }.onFailure {
+                android.util.Log.w("LumaProCamera", "Could not apply anti-banding mode", it)
+            }
+        }
+    }
     SideEffect {
         (context as? MainActivity)?.volumeCaptureAction =
-            if (hasPermission) performCapture else null
+            if (hasPermission) { { performCapture(if (volumeButtonFunction == "Timer (2s)") 2 else -1) } } else null
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
@@ -619,6 +640,7 @@ private fun LumaCameraScreen() {
                     if (!supported) rawCaptureEnabled = false
                 },
                 onTapFocus = {
+                    if (tapToTakePhoto && !videoMode) performCapture(-1)
                     if (manualFocusEnabled) {
                         manualFocusEnabled = false
                         focusDistance = 0f
@@ -876,7 +898,7 @@ private fun LumaCameraScreen() {
                             disabledContainerColor = Color.Gray
                         ),
                         onClick = {
-                            if (!videoMode) performCapture()
+                            if (!videoMode) performCapture(-1)
                             else if (isRecordingVideo) { activeRecording?.stop(); activeRecording = null }
                             else {
                                 val useCase = videoCapture ?: return@Button
@@ -1080,7 +1102,7 @@ private fun LumaCameraScreen() {
             val options = when (key) {
                 "smart" -> listOf("On", "Off")
                 "quality" -> listOf("Low", "Standard", "High")
-                "encoder" -> listOf("H.264 High compatibility", "H.265 High efficiency")
+                "encoder" -> listOf("H.264 High compatibility")
                 "volume" -> listOf("Shutter", "Timer (2s)")
                 "preserve" -> listOf("On", "Off")
                 "sound" -> listOf("Default", "Silent")
@@ -2364,6 +2386,19 @@ private fun CameraPreview(
                     CaptureRequest.CONTROL_AWB_LOCK,
                     false
                 )
+                val antibandingMode = when (antiBanding) {
+                    "50 Hz" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ
+                    "60 Hz" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_60HZ
+                    else -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO
+                }
+                val supportedAntibanding = camera2Info.getCameraCharacteristic(
+                    CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES
+                )
+                if (supportedAntibanding?.contains(antibandingMode) == true) {
+                    stillCaptureInterop.setCaptureRequestOption(
+                        CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, antibandingMode
+                    )
+                }
                 val stillEdgeModes = camera2Info.getCameraCharacteristic(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES)
                 if (stillEdgeModes?.contains(CaptureRequest.EDGE_MODE_HIGH_QUALITY) == true) {
                     stillCaptureInterop.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY)
