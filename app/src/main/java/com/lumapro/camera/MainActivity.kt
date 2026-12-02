@@ -529,10 +529,17 @@ private fun LumaCameraScreen() {
                         if (success) if (nightMode) "Night photo saved to DCIM/Camera" else "Photo saved to DCIM/Camera"
                         else "Capture failed. Try again.", Toast.LENGTH_SHORT).show()
                 }
-                if (nightMode && !videoMode) captureNightPhoto(context, capture, ContextCompat.getMainExecutor(context), complete)
-                else capturePhoto(
+                val captureLocation = if (saveLocationInfo) getLastKnownCameraLocation(context) else null
+                val reverseHorizontal = lensFacing == CameraSelector.LENS_FACING_FRONT && mirrorFrontCamera
+                if (nightMode && !videoMode) {
+                    captureNightPhoto(
+                        context, capture, ContextCompat.getMainExecutor(context),
+                        captureLocation, reverseHorizontal, complete
+                    )
+                } else capturePhoto(
                     context, capture, ContextCompat.getMainExecutor(context),
                     rawCaptureEnabled && rawJpegSupported,
+                    captureLocation, reverseHorizontal,
                     PhotoProcessingSettings(
                         brightness = liveBrightness, contrast = liveContrast,
                         saturation = liveSaturation, warmth = liveWarmth, tint = liveTint,
