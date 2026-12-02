@@ -22,7 +22,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import android.media.ExifInterface
+import androidx.exifinterface.media.ExifInterface
 import android.media.MediaFormat
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
