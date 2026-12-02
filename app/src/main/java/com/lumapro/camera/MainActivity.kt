@@ -228,6 +228,7 @@ private fun LumaCameraScreen() {
     var showGallery by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showMoreModes by remember { mutableStateOf(false) }
+    var superResolutionMode by remember { mutableStateOf(false) }
     val miuiPrefs = remember(context) { context.getSharedPreferences("miui_camera_settings", Context.MODE_PRIVATE) }
     var settingsChooser by remember { mutableStateOf<String?>(null) }
     var smartSuggestionsEnabled by remember { mutableStateOf(miuiPrefs.getBoolean("smart_suggestions", true)) }
@@ -485,7 +486,30 @@ private fun LumaCameraScreen() {
 
     val performCapture: (Int) -> Unit = { timerOverrideSeconds ->
         val capture = imageCapture
-        if (capture != null && !isCapturing) {
+        if (!isCapturing && superResolutionMode && !videoMode && !nightMode) {
+            isCapturing = true
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            cameraScope.launch {
+                timerCountdown = if (timerOverrideSeconds >= 0) timerOverrideSeconds else captureTimerSeconds
+                while (timerCountdown > 0) {
+                    delay(1000)
+                    timerCountdown -= 1
+                }
+                captureRedmi13C50Mp(context, flashEnabled) { result ->
+                    isCapturing = false
+                    cameraRestartToken++
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    result.onSuccess {
+                        showCaptureFlash = true
+                        cameraScope.launch { delay(110); showCaptureFlash = false }
+                        Toast.makeText(context, "50MP photo saved to DCIM/Camera", Toast.LENGTH_LONG).show()
+                    }.onFailure { error ->
+                        Toast.makeText(context, "50MP capture unavailable: ${error.message ?: "Camera HAL rejected the super-resolution stream"}", Toast.LENGTH_LONG).show()
+                        android.util.Log.e("LumaProCamera", "MIUI 50MP super-resolution capture failed", error)
+                    }
+                }
+            }
+        } else if (capture != null && !isCapturing) {
             isCapturing = true
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             cameraScope.launch {
@@ -505,17 +529,10 @@ private fun LumaCameraScreen() {
                         if (success) if (nightMode) "Night photo saved to DCIM/Camera" else "Photo saved to DCIM/Camera"
                         else "Capture failed. Try again.", Toast.LENGTH_SHORT).show()
                 }
-                val captureLocation = if (saveLocationInfo) getLastKnownCameraLocation(context) else null
-                val reverseHorizontal = lensFacing == CameraSelector.LENS_FACING_FRONT && mirrorFrontCamera
-                if (nightMode && !videoMode) {
-                    captureNightPhoto(
-                        context, capture, ContextCompat.getMainExecutor(context),
-                        captureLocation, reverseHorizontal, complete
-                    )
-                } else capturePhoto(
+                if (nightMode && !videoMode) captureNightPhoto(context, capture, ContextCompat.getMainExecutor(context), complete)
+                else capturePhoto(
                     context, capture, ContextCompat.getMainExecutor(context),
                     rawCaptureEnabled && rawJpegSupported,
-                    captureLocation, reverseHorizontal,
                     PhotoProcessingSettings(
                         brightness = liveBrightness, contrast = liveContrast,
                         saturation = liveSaturation, warmth = liveWarmth, tint = liveTint,
@@ -842,12 +859,10 @@ private fun LumaCameraScreen() {
                     QuickCameraChip(if (captureTimerSeconds == 0) "TIMER OFF" else "TIMER ${captureTimerSeconds}s", !isCapturing) {
                         captureTimerSeconds = when (captureTimerSeconds) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }
                     }
-                    if (fullResolutionModeLabel != null) {
-                        QuickCameraChip(if (fullResolutionEnabled) "50MP ON" else "50MP", !isCapturing, fullResolutionEnabled) {
-                            if (!isCapturing) fullResolutionEnabled = !fullResolutionEnabled
-                        }
-                    } else {
-                        QuickCameraChip("PHOTO", true, !videoMode) { videoMode = false; nightMode = false }
+                    QuickCameraChip(if (videoMode) "VIDEO" else if (nightMode) "NIGHT" else "PHOTO", true, !videoMode) {
+                        videoMode = false
+                        nightMode = false
+                        superResolutionMode = false
                     }
                     QuickCameraChip("GALLERY", true) { showGallery = true }
                 }
@@ -886,33 +901,57 @@ private fun LumaCameraScreen() {
                 }
 
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(27.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf("NIGHT", "PORTRAIT", "PHOTO", "VIDEO", "MORE").forEach { mode ->
+                    listOf("Time-lapse", "Video", "Photo", "Portrait", "Night", "50MP").forEach { mode ->
                         val selected = when (mode) {
-                            "NIGHT" -> nightMode
-                            "PHOTO" -> !videoMode && !nightMode
-                            "VIDEO" -> videoMode
+                            "Night" -> nightMode && !videoMode
+                            "Photo" -> !videoMode && !nightMode && !superResolutionMode
+                            "Video" -> videoMode
+                            "50MP" -> superResolutionMode
                             else -> false
                         }
                         Column(
                             modifier = Modifier.clickable(enabled = !isRecordingVideo) {
                                 when (mode) {
-                                    "NIGHT" -> { videoMode = false; nightMode = !nightMode }
-                                    "PHOTO" -> { videoMode = false; nightMode = false }
-                                    "VIDEO" -> { videoMode = true; nightMode = false }
-                                    "MORE" -> showMoreModes = true
-                                    "PORTRAIT" -> Toast.makeText(context, "Portrait mode pipeline is not implemented yet", Toast.LENGTH_SHORT).show()
+                                    "Night" -> {
+                                        videoMode = false
+                                        superResolutionMode = false
+                                        nightMode = !nightMode
+                                    }
+                                    "Photo" -> {
+                                        videoMode = false
+                                        nightMode = false
+                                        superResolutionMode = false
+                                    }
+                                    "Video" -> {
+                                        videoMode = true
+                                        nightMode = false
+                                        superResolutionMode = false
+                                    }
+                                    "50MP" -> {
+                                        videoMode = false
+                                        nightMode = false
+                                        superResolutionMode = !superResolutionMode
+                                        if (superResolutionMode) fullResolutionEnabled = false
+                                    }
+                                    "Portrait" -> Toast.makeText(context, "Portrait depth capture is not yet connected to this device's camera pipeline", Toast.LENGTH_SHORT).show()
+                                    "Time-lapse" -> Toast.makeText(context, "Time-lapse recording pipeline is not yet connected", Toast.LENGTH_SHORT).show()
                                 }
-                            }.padding(horizontal = 4.dp, vertical = 4.dp),
+                            }.padding(vertical = 5.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(mode, color = if (selected) Color(0xFFFFD54F) else Color.White,
-                                style = MaterialTheme.typography.labelMedium,
+                            Text(mode, color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal)
-                            if (selected) Spacer(Modifier.padding(top = 4.dp).width(18.dp).height(2.dp).background(Color(0xFFFFD54F), CircleShape))
+                            if (selected) {
+                                Spacer(Modifier.height(6.dp))
+                                Box(Modifier.size(6.dp).background(Color(0xFFFFC928), CircleShape))
+                            } else {
+                                Spacer(Modifier.height(12.dp))
+                            }
                         }
                     }
                 }
@@ -1011,8 +1050,10 @@ private fun LumaCameraScreen() {
                                 showMoreModes = false
                                 when (item) {
                                     "50MP Ultra HD" -> {
-                                        if (fullResolutionModeLabel != null) fullResolutionEnabled = true
-                                        else Toast.makeText(context, "50MP capture is not exposed by this camera session", Toast.LENGTH_SHORT).show()
+                                        videoMode = false
+                                        nightMode = false
+                                        superResolutionMode = true
+                                        fullResolutionEnabled = false
                                     }
                                     "Pro" -> { cameraPanelTab = 1; showSettings = true }
                                     else -> Toast.makeText(context, "$item mode UI is reserved; capture pipeline is not implemented yet", Toast.LENGTH_SHORT).show()
@@ -2250,6 +2291,259 @@ private fun capturePhoto(
     } catch (exception: Exception) {
         onComplete(false)
     }
+}
+
+@Suppress("DEPRECATION")
+private fun captureRedmi13C50Mp(
+    context: Context,
+    flashEnabled: Boolean,
+    onComplete: (Result<Uri>) -> Unit
+) {
+    val mainExecutor = ContextCompat.getMainExecutor(context)
+    val providerFuture = ProcessCameraProvider.getInstance(context)
+    providerFuture.addListener({
+        val provider = runCatching { providerFuture.get() }.getOrElse {
+            mainExecutor.execute { onComplete(Result.failure(it)) }
+            return@addListener
+        }
+        runCatching { provider.unbindAll() }.onFailure {
+            mainExecutor.execute { onComplete(Result.failure(it)) }
+            return@addListener
+        }
+
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? android.hardware.camera2.CameraManager
+        if (manager == null) {
+            mainExecutor.execute { onComplete(Result.failure(IllegalStateException("Camera2 manager unavailable"))) }
+            return@addListener
+        }
+
+        data class SuperResolutionTarget(
+            val id: String,
+            val characteristics: CameraCharacteristics,
+            val requestKey: CaptureRequest.Key<Byte>
+        )
+
+        fun findSuperResolutionRequestKey(chars: CameraCharacteristics): CaptureRequest.Key<Byte>? {
+            val raw = chars.availableCaptureRequestKeys.firstOrNull {
+                it.name.endsWith("superResolution.enabled", ignoreCase = true)
+            } ?: return null
+            @Suppress("UNCHECKED_CAST")
+            return raw as? CaptureRequest.Key<Byte>
+        }
+
+        fun supports8160Jpeg(chars: CameraCharacteristics): Boolean {
+            val rawKey = chars.keys.firstOrNull {
+                it.name.endsWith("availableSuperResolutionStreamConfigurations", ignoreCase = true)
+            } ?: return false
+            return runCatching {
+                @Suppress("UNCHECKED_CAST")
+                val key = rawKey as CameraCharacteristics.Key<IntArray>
+                val values = chars.get(key) ?: return@runCatching false
+                if (values.size < 4) return@runCatching false
+                values.indices.filter { it % 4 == 0 && it + 3 < values.size }.any { index ->
+                    values[index] == 33 && values[index + 1] == 8160 && values[index + 2] == 6144
+                }
+            }.getOrDefault(false)
+        }
+
+        val target = runCatching {
+            manager.cameraIdList.asSequence().mapNotNull { id ->
+                val chars = manager.getCameraCharacteristics(id)
+                if (chars.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) {
+                    return@mapNotNull null
+                }
+                val key = findSuperResolutionRequestKey(chars) ?: return@mapNotNull null
+                if (!supports8160Jpeg(chars)) return@mapNotNull null
+                SuperResolutionTarget(id, chars, key)
+            }.firstOrNull()
+        }.getOrElse {
+            mainExecutor.execute { onComplete(Result.failure(it)) }
+            return@addListener
+        }
+
+        if (target == null) {
+            mainExecutor.execute {
+                onComplete(Result.failure(IllegalStateException(
+                    "This camera does not expose both the MIUI superResolution.enabled request key and 8160×6144 JPEG stream"
+                )))
+            }
+            return@addListener
+        }
+
+        val thread = android.os.HandlerThread("LumaMiui50Mp").apply { start() }
+        val handler = android.os.Handler(thread.looper)
+        var cameraDevice: android.hardware.camera2.CameraDevice? = null
+        var captureSession: android.hardware.camera2.CameraCaptureSession? = null
+        var imageReader: android.media.ImageReader? = null
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        fun release() {
+            runCatching { captureSession?.close() }
+            runCatching { cameraDevice?.close() }
+            runCatching { imageReader?.close() }
+            runCatching { thread.quitSafely() }
+        }
+
+        fun finish(result: Result<Uri>) {
+            if (finished.compareAndSet(false, true)) {
+                handler.removeCallbacksAndMessages(null)
+                release()
+                mainExecutor.execute { onComplete(result) }
+            }
+        }
+
+        handler.postDelayed({
+            finish(Result.failure(java.util.concurrent.TimeoutException("50MP capture timed out")))
+        }, 45_000L)
+
+        try {
+            imageReader = android.media.ImageReader.newInstance(
+                8160, 6144, android.graphics.ImageFormat.JPEG, 2
+            )
+            imageReader?.setOnImageAvailableListener({ reader ->
+                val image = runCatching { reader.acquireNextImage() }.getOrNull() ?: return@setOnImageAvailableListener
+                val jpeg = try {
+                    val buffer = image.planes.firstOrNull()?.buffer ?: error("JPEG image plane unavailable")
+                    ByteArray(buffer.remaining()).also { buffer.get(it) }
+                } catch (error: Throwable) {
+                    image.close()
+                    finish(Result.failure(error))
+                    return@setOnImageAvailableListener
+                }
+                image.close()
+                Thread({
+                    var inserted: Uri? = null
+                    try {
+                        val name = "Luma_50MP_" +
+                            SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"
+                        val values = ContentValues().apply {
+                            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Camera")
+                                put(MediaStore.Images.Media.IS_PENDING, 1)
+                            }
+                        }
+                        inserted = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                            ?: error("Could not create the 50MP photo in MediaStore")
+                        context.contentResolver.openOutputStream(inserted!!, "w")?.use { stream ->
+                            stream.write(jpeg)
+                            stream.flush()
+                        } ?: error("Could not write the 50MP JPEG")
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                            val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                            context.contentResolver.update(inserted!!, ready, null, null)
+                        }
+                        finish(Result.success(inserted!!))
+                    } catch (error: Throwable) {
+                        inserted?.let { runCatching { context.contentResolver.delete(it, null, null) } }
+                        finish(Result.failure(error))
+                    }
+                }, "Luma50MpSave").start()
+            }, handler)
+
+            manager.openCamera(target.id, object : android.hardware.camera2.CameraDevice.StateCallback() {
+                override fun onOpened(device: android.hardware.camera2.CameraDevice) {
+                    if (finished.get()) {
+                        device.close()
+                        return
+                    }
+                    cameraDevice = device
+                    val surface = imageReader?.surface ?: run {
+                        finish(Result.failure(IllegalStateException("50MP output surface unavailable")))
+                        return
+                    }
+                    device.createCaptureSession(
+                        listOf(surface),
+                        object : android.hardware.camera2.CameraCaptureSession.StateCallback() {
+                            override fun onConfigured(session: android.hardware.camera2.CameraCaptureSession) {
+                                if (finished.get()) {
+                                    session.close()
+                                    return
+                                }
+                                captureSession = session
+                                try {
+                                    val request = device.createCaptureRequest(
+                                        android.hardware.camera2.CameraDevice.TEMPLATE_STILL_CAPTURE
+                                    ).apply {
+                                        addTarget(surface)
+                                        set(target.requestKey, 1.toByte())
+                                        set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                                        set(CaptureRequest.CONTROL_AE_MODE,
+                                            if (flashEnabled && target.characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true)
+                                                CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH
+                                            else CaptureRequest.CONTROL_AE_MODE_ON)
+                                        set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,
+                                            CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO)
+                                        set(CaptureRequest.CONTROL_CAPTURE_INTENT,
+                                            CaptureRequest.CONTROL_CAPTURE_INTENT_STILL_CAPTURE)
+                                        set(CaptureRequest.JPEG_QUALITY, 100.toByte())
+                                        val afModes = target.characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+                                        if (afModes?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) == true) {
+                                            set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                                        }
+                                        val awbModes = target.characteristics.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
+                                        if (awbModes?.contains(CaptureRequest.CONTROL_AWB_MODE_AUTO) == true) {
+                                            set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+                                        }
+                                        val sensorOrientation = target.characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+                                        val rotation = (context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager)
+                                            ?.defaultDisplay?.rotation ?: android.view.Surface.ROTATION_0
+                                        val deviceDegrees = when (rotation) {
+                                            android.view.Surface.ROTATION_90 -> 90
+                                            android.view.Surface.ROTATION_180 -> 180
+                                            android.view.Surface.ROTATION_270 -> 270
+                                            else -> 0
+                                        }
+                                        set(CaptureRequest.JPEG_ORIENTATION, (sensorOrientation - deviceDegrees + 360) % 360)
+                                    }
+                                    session.capture(request.build(), object : android.hardware.camera2.CameraCaptureSession.CaptureCallback() {
+                                        override fun onCaptureFailed(
+                                            session: android.hardware.camera2.CameraCaptureSession,
+                                            request: CaptureRequest,
+                                            failure: android.hardware.camera2.CaptureFailure
+                                        ) {
+                                            finish(Result.failure(IllegalStateException(
+                                                "Camera HAL rejected the 50MP capture (reason ${failure.reason})"
+                                            )))
+                                        }
+
+                                        override fun onCaptureSequenceAborted(
+                                            session: android.hardware.camera2.CameraCaptureSession,
+                                            sequenceId: Int
+                                        ) {
+                                            finish(Result.failure(IllegalStateException("50MP capture sequence aborted")))
+                                        }
+                                    }, handler)
+                                } catch (error: Throwable) {
+                                    finish(Result.failure(error))
+                                }
+                            }
+
+                            override fun onConfigureFailed(session: android.hardware.camera2.CameraCaptureSession) {
+                                finish(Result.failure(IllegalStateException(
+                                    "Camera HAL could not configure the advertised 8160×6144 JPEG output"
+                                )))
+                            }
+                        },
+                        handler
+                    )
+                }
+
+                override fun onDisconnected(device: android.hardware.camera2.CameraDevice) {
+                    device.close()
+                    finish(Result.failure(IllegalStateException("Camera disconnected during 50MP capture")))
+                }
+
+                override fun onError(device: android.hardware.camera2.CameraDevice, error: Int) {
+                    device.close()
+                    finish(Result.failure(IllegalStateException("Camera open failed (error $error)")))
+                }
+            }, handler)
+        } catch (error: Throwable) {
+            finish(Result.failure(error))
+        }
+    }, mainExecutor)
 }
 
 @Composable
