@@ -171,6 +171,7 @@ private fun LumaCameraScreen() {
     val haptic = LocalHapticFeedback.current
     var showGallery by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showMoreModes by remember { mutableStateOf(false) }
     var cameraPanelTab by remember { mutableIntStateOf(0) }
     var focusedAdjustment by remember { mutableStateOf<String?>(null) }
     var galleryPhotos by remember { mutableStateOf<List<GalleryPhoto>>(emptyList()) }
@@ -674,164 +675,221 @@ private fun LumaCameraScreen() {
             }
         }
 
-        // Modern floating camera toolbar
+        // MIUI 14-inspired stock camera controls for Redmi 13C.
         if (hasPermission) {
-            Row(
+            Column(
                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                    .background(Color(0xA6101218))
-                    .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .background(Color(0x55000000))
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column {
-                    Text("LUMA", color = Color.White, style = MaterialTheme.typography.titleLarge,
-                        letterSpacing = 2.sp)
-                    Text("PRO CAMERA", color = Color(0xFFB7BDC8), style = MaterialTheme.typography.labelSmall,
-                        letterSpacing = 1.5.sp)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    QuickCameraChip(if (flashEnabled) "FLASH ON" else "FLASH OFF", true, flashEnabled) {
+                        flashEnabled = !flashEnabled
+                        imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+                    }
+                    QuickCameraChip(when (hdrMode) { 0 -> "HDR OFF"; 1 -> "HDR"; else -> "HDR+" }, true, hdrMode != 0) {
+                        hdrMode = (hdrMode + 1) % 3
+                    }
+                    QuickCameraChip(if (gridEnabled) "GRID ON" else "GRID", true, gridEnabled) { gridEnabled = !gridEnabled }
+                    QuickCameraChip("SETTINGS", true) { showSettings = true }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Surface(
-                        modifier = Modifier.height(38.dp).clickable {
-                            hdrMode = when (hdrMode) { 0 -> 1; 1 -> 2; else -> 0 }
-                        },
-                        color = if (hdrMode == 0) Color(0x553A3E46) else Color(0xFFFFD54F),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Box(Modifier.padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
-                            Text(when (hdrMode) { 0 -> "HDR OFF"; 1 -> "HDR"; else -> "HDR+" },
-                                color = if (hdrMode == 0) Color.White else Color(0xFF141414),
-                                style = MaterialTheme.typography.labelLarge)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    QuickCameraChip(if (aspectRatioWide) "16:9" else "4:3", !isCapturing) {
+                        if (!isCapturing) aspectRatioWide = !aspectRatioWide
+                    }
+                    QuickCameraChip(if (captureTimerSeconds == 0) "TIMER OFF" else "TIMER ${captureTimerSeconds}s", !isCapturing) {
+                        captureTimerSeconds = when (captureTimerSeconds) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }
+                    }
+                    if (fullResolutionModeLabel != null) {
+                        QuickCameraChip(if (fullResolutionEnabled) "50MP ON" else "50MP", !isCapturing, fullResolutionEnabled) {
+                            if (!isCapturing) fullResolutionEnabled = !fullResolutionEnabled
+                        }
+                    } else {
+                        QuickCameraChip("PHOTO", true, !videoMode) { videoMode = false; nightMode = false }
+                    }
+                    QuickCameraChip("GALLERY", true) { showGallery = true }
+                }
+            }
+
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Color(0xE6000000), RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .navigationBarsPadding()
+                    .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(0.5f, 1f, 2f).filter { it >= minZoomRatio && it <= maxZoomRatio }.forEach { preset ->
+                        val label = if (preset == 0.5f) "0.5×" else "${preset.toInt()}×"
+                        Surface(
+                            modifier = Modifier.padding(horizontal = 10.dp).size(42.dp)
+                                .clickable {
+                                    camera?.cameraControl?.setZoomRatio(preset)
+                                    zoomRatio = preset
+                                },
+                            color = if (kotlin.math.abs(zoomRatio - preset) < 0.08f) Color(0xFFFFD54F) else Color(0x55333333),
+                            shape = CircleShape
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(label, color = if (kotlin.math.abs(zoomRatio - preset) < 0.08f) Color.Black else Color.White,
+                                    style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
-                    Surface(
-                        modifier = Modifier.size(38.dp).clickable {
-                            flashEnabled = !flashEnabled
-                            imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
-                        },
-                        color = Color(0x553A3E46), shape = CircleShape
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(if (flashEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
-                                contentDescription = "Flash", tint = if (flashEnabled) Color(0xFFFFD54F) else Color.White)
+                }
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf("NIGHT", "PORTRAIT", "PHOTO", "VIDEO", "MORE").forEach { mode ->
+                        val selected = when (mode) {
+                            "NIGHT" -> nightMode
+                            "PHOTO" -> !videoMode && !nightMode
+                            "VIDEO" -> videoMode
+                            else -> false
+                        }
+                        Column(
+                            modifier = Modifier.clickable(enabled = !isRecordingVideo) {
+                                when (mode) {
+                                    "NIGHT" -> { videoMode = false; nightMode = !nightMode }
+                                    "PHOTO" -> { videoMode = false; nightMode = false }
+                                    "VIDEO" -> { videoMode = true; nightMode = false }
+                                    "MORE" -> showMoreModes = true
+                                    "PORTRAIT" -> Toast.makeText(context, "Portrait mode pipeline is not implemented yet", Toast.LENGTH_SHORT).show()
+                                }
+                            }.padding(horizontal = 4.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(mode, color = if (selected) Color(0xFFFFD54F) else Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal)
+                            if (selected) Spacer(Modifier.padding(top = 4.dp).width(18.dp).height(2.dp).background(Color(0xFFFFD54F), CircleShape))
                         }
                     }
+                }
+
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Surface(
-                        modifier = Modifier.size(40.dp).clickable { showGallery = true },
-                        color = Color(0x553A3E46), shape = CircleShape
+                        modifier = Modifier.size(48.dp).clickable { showGallery = true },
+                        color = Color(0xFF292929), shape = CircleShape
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.PhotoLibrary, contentDescription = "Gallery", tint = Color.White)
                         }
                     }
+                    Button(
+                        modifier = Modifier.size(76.dp),
+                        enabled = if (videoMode) videoCapture != null else imageCapture != null && !isCapturing && !isRecordingVideo,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isRecordingVideo) Color(0xFFE53935) else Color.White,
+                            contentColor = Color.Black,
+                            disabledContainerColor = Color.Gray
+                        ),
+                        onClick = {
+                            if (!videoMode) performCapture()
+                            else if (isRecordingVideo) { activeRecording?.stop(); activeRecording = null }
+                            else {
+                                val useCase = videoCapture ?: return@Button
+                                val name = "Luma_Video_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
+                                val values = ContentValues().apply {
+                                    put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Luma Pro Camera")
+                                }
+                                val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+                                    .setContentValues(values).build()
+                                if (!hasAudioPermission && !audioPermissionAsked) audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                else runCatching {
+                                    val pending = useCase.output.prepareRecording(context, output)
+                                    val configured = if (hasAudioPermission) pending.withAudioEnabled() else pending
+                                    activeRecording = configured.start(ContextCompat.getMainExecutor(context)) { event ->
+                                        when (event) {
+                                            is VideoRecordEvent.Start -> isRecordingVideo = true
+                                            is VideoRecordEvent.Finalize -> {
+                                                isRecordingVideo = false
+                                                activeRecording = null
+                                                Toast.makeText(context, if (!event.hasError()) "Video saved to Movies/Luma Pro Camera" else "Video recording failed", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                }.onFailure { error ->
+                                    isRecordingVideo = false
+                                    Toast.makeText(context, "Video start failed: " + (error.localizedMessage ?: error.javaClass.simpleName), Toast.LENGTH_LONG).show()
+                                    android.util.Log.e("LumaProCamera", "Unable to start video recording", error)
+                                }
+                            }
+                        }
+                    ) {
+                        Text(if (videoMode) if (isRecordingVideo) "■" else "●"
+                            else if (timerCountdown > 0) timerCountdown.toString()
+                            else if (isCapturing) "…" else "●",
+                            style = MaterialTheme.typography.headlineMedium)
+                    }
                     Surface(
-                        modifier = Modifier.size(40.dp).clickable { showSettings = true },
-                        color = Color(0x553A3E46), shape = CircleShape
+                        modifier = Modifier.size(48.dp).clickable(enabled = !isRecordingVideo) {
+                            if (!isRecordingVideo) lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
+                                CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                        },
+                        color = Color(0xFF292929), shape = CircleShape
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White)
+                            Text("↻", color = Color.White, style = MaterialTheme.typography.headlineSmall)
                         }
                     }
                 }
+                if (isRecordingVideo) Text("● REC • ${recordingSeconds}s", color = Color(0xFFFF5252), style = MaterialTheme.typography.labelSmall)
             }
         }
 
-        // Minimal stock-camera shooting deck; tuning is available only in Settings.
-        if (hasPermission) {
-            Column(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .background(Color(0xEA101319), RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                    .padding(horizontal = 18.dp, vertical = 13.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(7.dp).background(if (isRecordingVideo) Color(0xFFFF5252) else Color(0xFFFFD54F), CircleShape))
-                        Text(if (isRecordingVideo) "RECORDING • ${recordingSeconds}s" else if (videoMode) "VIDEO MODE" else if (nightMode) "NIGHT MODE · 5 FRAMES" else "PHOTO MODE",
-                            color = Color.White, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp)
+        if (showMoreModes) {
+            Dialog(onDismissRequest = { showMoreModes = false }) {
+                Column(
+                    Modifier.fillMaxWidth().background(Color(0xFF171717), RoundedCornerShape(22.dp)).padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("MORE MODES", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                        QuickCameraChip("CLOSE", true) { showMoreModes = false }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        QuickCameraChip(if (aspectRatioWide) "16:9" else "4:3", !isCapturing) {
-                            if (!isCapturing) aspectRatioWide = !aspectRatioWide
-                        }
-                        QuickCameraChip(if (captureTimerSeconds == 0) "TIMER OFF" else "TIMER ${captureTimerSeconds}s", !isCapturing) {
-                            captureTimerSeconds = when (captureTimerSeconds) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    QuickCameraChip(if (nightMode) "NIGHT ON · 5 FRAMES" else "NIGHT OFF", !isCapturing && !videoMode, nightMode) {
-                        if (!isCapturing && !videoMode) {
-                            nightMode = !nightMode
-                            if (nightMode) {
-                                rawCaptureEnabled = false
-                                flashEnabled = false
-                                imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
-                                Toast.makeText(context, "Luma Night: 5-frame capture", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    listOf(0.5f, 1f, 2f).filter { it >= minZoomRatio && it <= maxZoomRatio }.forEach { preset ->
-                        QuickCameraChip(if (preset == 0.5f) "0.5×" else "${preset.toInt()}×", true, kotlin.math.abs(zoomRatio - preset) < 0.08f) {
-                            camera?.cameraControl?.setZoomRatio(preset); zoomRatio = preset
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    Surface(modifier = Modifier.clickable(enabled = !isRecordingVideo) { if (!isRecordingVideo) lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK }, color = Color(0x55333333), shape = CircleShape) {
-                        Text("↻", color = Color.White, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.titleLarge)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Surface(modifier = Modifier.clickable(enabled = !isRecordingVideo) { videoMode = false }, color = if (!videoMode) Color(0xFFFFD54F) else Color(0x223A3F48), shape = RoundedCornerShape(14.dp)) {
-                                Text("PHOTO", color = if (!videoMode) Color(0xFF171717) else Color.LightGray, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium)
-                            }
-                            Surface(modifier = Modifier.clickable(enabled = !isRecordingVideo) { videoMode = true }, color = if (videoMode) Color(0xFFFFD54F) else Color(0x223A3F48), shape = RoundedCornerShape(14.dp)) {
-                                Text("VIDEO", color = if (videoMode) Color(0xFF171717) else Color.LightGray, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Button(
-                            modifier = Modifier.size(76.dp), enabled = if (videoMode) videoCapture != null else imageCapture != null && !isCapturing && !isRecordingVideo,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = if (isRecordingVideo) Color(0xFFE53935) else Color.White, contentColor = Color.Black, disabledContainerColor = Color.Gray),
-                            onClick = {
-                                if (!videoMode) performCapture()
-                                else if (isRecordingVideo) { activeRecording?.stop(); activeRecording = null }
-                                else {
-                                    val useCase = videoCapture ?: return@Button
-                                    val name = "Luma_Video_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
-                                    val values = ContentValues().apply {
-                                        put(MediaStore.Video.Media.DISPLAY_NAME, name)
-                                        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Luma Pro Camera")
+                    listOf("50MP Ultra HD", "Pro", "Panorama", "Short video", "Slow motion", "Time-lapse", "Documents").forEach { item ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                showMoreModes = false
+                                when (item) {
+                                    "50MP Ultra HD" -> {
+                                        if (fullResolutionModeLabel != null) fullResolutionEnabled = true
+                                        else Toast.makeText(context, "50MP capture is not exposed by this camera session", Toast.LENGTH_SHORT).show()
                                     }
-                                    val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(values).build()
-                                    if (!hasAudioPermission && !audioPermissionAsked) audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    else runCatching {
-                                        val pending = useCase.output.prepareRecording(context, output)
-                                        val configured = if (hasAudioPermission) pending.withAudioEnabled() else pending
-                                        activeRecording = configured.start(ContextCompat.getMainExecutor(context)) { event ->
-                                            when (event) {
-                                                is VideoRecordEvent.Start -> isRecordingVideo = true
-                                                is VideoRecordEvent.Finalize -> {
-                                                    isRecordingVideo = false; activeRecording = null
-                                                    Toast.makeText(context, if (!event.hasError()) "Video saved to Movies/Luma Pro Camera" else "Video recording failed", Toast.LENGTH_SHORT).show()
-                                                }
-                                            }
-                                        }
-                                    }.onFailure { error ->
-                                        isRecordingVideo = false
-                                        Toast.makeText(context, "Video start failed: " + (error.localizedMessage ?: error.javaClass.simpleName), Toast.LENGTH_LONG).show()
-                                        android.util.Log.e("LumaProCamera", "Unable to start video recording", error)
-                                    }
+                                    "Pro" -> { cameraPanelTab = 1; showSettings = true }
+                                    else -> Toast.makeText(context, "$item mode UI is reserved; capture pipeline is not implemented yet", Toast.LENGTH_SHORT).show()
                                 }
-                            }
-                        ) { Text(if (videoMode) if (isRecordingVideo) "■" else "●" else if (timerCountdown > 0) timerCountdown.toString() else if (isCapturing) "…" else "●", style = MaterialTheme.typography.headlineMedium) }
-                    }
-                    Surface(modifier = Modifier.clickable { showGallery = true }, color = Color(0x55333333), shape = CircleShape) {
-                        Text("▣", color = Color.White, modifier = Modifier.padding(13.dp), style = MaterialTheme.typography.titleLarge)
+                            },
+                            color = Color(0xFF292929), shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(item, color = Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp))
+                        }
                     }
                 }
             }
