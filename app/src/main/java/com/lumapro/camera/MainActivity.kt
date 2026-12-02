@@ -3,6 +3,8 @@ package com.lumapro.camera
 import android.Manifest
 import android.hardware.camera2.CameraCharacteristics
 import android.content.Context
+import android.location.Location
+import android.location.LocationManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.File
@@ -467,6 +469,19 @@ private fun LumaCameraScreen() {
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> hasPermission = granted }
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        saveLocationInfo = granted
+        miuiPrefs.edit().putBoolean("save_location_info", granted).apply()
+        Toast.makeText(
+            context,
+            if (granted) "Location info will be saved with photos" else "Location permission denied; photos will not be geotagged",
+            Toast.LENGTH_LONG
+        ).show()
+    }
 
     val performCapture: (Int) -> Unit = { timerOverrideSeconds ->
         val capture = imageCapture
@@ -490,10 +505,17 @@ private fun LumaCameraScreen() {
                         if (success) if (nightMode) "Night photo saved to DCIM/Camera" else "Photo saved to DCIM/Camera"
                         else "Capture failed. Try again.", Toast.LENGTH_SHORT).show()
                 }
-                if (nightMode && !videoMode) captureNightPhoto(context, capture, ContextCompat.getMainExecutor(context), complete)
-                else capturePhoto(
+                val captureLocation = if (saveLocationInfo) getLastKnownCameraLocation(context) else null
+                val reverseHorizontal = lensFacing == CameraSelector.LENS_FACING_FRONT && mirrorFrontCamera
+                if (nightMode && !videoMode) {
+                    captureNightPhoto(
+                        context, capture, ContextCompat.getMainExecutor(context),
+                        captureLocation, reverseHorizontal, complete
+                    )
+                } else capturePhoto(
                     context, capture, ContextCompat.getMainExecutor(context),
                     rawCaptureEnabled && rawJpegSupported,
+                    captureLocation, reverseHorizontal,
                     PhotoProcessingSettings(
                         brightness = liveBrightness, contrast = liveContrast,
                         saturation = liveSaturation, warmth = liveWarmth, tint = liveTint,
@@ -1076,8 +1098,21 @@ private fun LumaCameraScreen() {
                     MiuiSettingsValueRow("Custom shutter sound", customShutterSound,
                         onClick = { settingsChooser = "sound" })
                     MiuiSettingsToggleRow("Save location info", null, saveLocationInfo) {
-                        saveLocationInfo = it
-                        miuiPrefs.edit().putBoolean("save_location_info", it).apply()
+                        if (!it) {
+                            saveLocationInfo = false
+                            miuiPrefs.edit().putBoolean("save_location_info", false).apply()
+                        } else {
+                            val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            if (hasFine || hasCoarse) {
+                                saveLocationInfo = true
+                                miuiPrefs.edit().putBoolean("save_location_info", true).apply()
+                            } else {
+                                locationPermissionLauncher.launch(
+                                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                                )
+                            }
+                        }
                     }
                     MiuiSettingsToggleRow("Shutter sound", null, shutterSoundEnabled) {
                         shutterSoundEnabled = it
@@ -1818,10 +1853,31 @@ private fun developDngToJpeg(
 }
 
 
+private fun getLastKnownCameraLocation(context: Context): Location? {
+    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    if (!fine && !coarse) return null
+    val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+    val providers = runCatching { manager.getProviders(true) }.getOrDefault(emptyList())
+    val candidates = providers.mapNotNull { provider ->
+        if (!fine && provider == LocationManager.GPS_PROVIDER) return@mapNotNull null
+        runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+    }
+    val now = System.currentTimeMillis()
+    return candidates
+        .filter { location ->
+            val age = now - location.time
+            age in 0..(30L * 60L * 1000L) && location.latitude.isFinite() && location.longitude.isFinite()
+        }
+        .maxByOrNull { it.time }
+}
+
 private fun captureNightPhoto(
     context: Context,
     capture: ImageCapture,
     mainExecutor: Executor,
+    location: Location?,
+    reverseHorizontal: Boolean,
     onComplete: (Boolean) -> Unit
 ) {
     val dir = File(context.cacheDir, "luma_night").apply { mkdirs() }
@@ -1944,7 +2000,13 @@ private fun captureNightPhoto(
             return
         }
 
-        val options = ImageCapture.OutputFileOptions.Builder(frames[index]).build()
+        val metadata = ImageCapture.Metadata().apply {
+            setLocation(location)
+            setReversedHorizontal(reverseHorizontal)
+        }
+        val options = ImageCapture.OutputFileOptions.Builder(frames[index])
+            .setMetadata(metadata)
+            .build()
         capture.takePicture(options, mainExecutor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                 captureNext(index + 1)
@@ -1972,7 +2034,13 @@ private data class PhotoProcessingSettings(
             .any { kotlin.math.abs(it) > 0.001f }
 }
 
-private fun processCapturedJpeg(context: Context, uri: Uri, settings: PhotoProcessingSettings) {
+private fun processCapturedJpeg(
+    context: Context,
+    uri: Uri,
+    settings: PhotoProcessingSettings,
+    location: Location?,
+    reverseHorizontal: Boolean
+) {
     val orientation = runCatching {
         context.contentResolver.openInputStream(uri)?.use { input ->
             ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
@@ -2044,6 +2112,16 @@ private fun processCapturedJpeg(context: Context, uri: Uri, settings: PhotoProce
             temp.inputStream().buffered().use { input -> input.copyTo(output) }
             output.flush()
         } ?: error("Could not replace saved JPEG")
+        // Re-attach metadata after pixel processing rewrites the JPEG container.
+        context.contentResolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
+            val outputExif = ExifInterface(descriptor.fileDescriptor)
+            if (location != null) outputExif.setLatLong(location.latitude, location.longitude)
+            outputExif.setAttribute(
+                ExifInterface.TAG_ORIENTATION,
+                (if (reverseHorizontal) ExifInterface.ORIENTATION_FLIP_HORIZONTAL else ExifInterface.ORIENTATION_NORMAL).toString()
+            )
+            outputExif.saveAttributes()
+        } ?: error("Could not reopen processed JPEG metadata")
     } finally {
         if (rotated != null && rotated !== source && !rotated!!.isRecycled) rotated!!.recycle()
         if (processed != null && !processed!!.isRecycled) processed!!.recycle()
@@ -2057,6 +2135,8 @@ private fun capturePhoto(
     imageCapture: ImageCapture,
     executor: Executor,
     saveRawAndJpeg: Boolean,
+    location: Location?,
+    reverseHorizontal: Boolean,
     processing: PhotoProcessingSettings,
     onComplete: (Boolean) -> Unit
 ) {
@@ -2068,9 +2148,13 @@ private fun capturePhoto(
             put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Camera")
         }
     }
+    val metadata = ImageCapture.Metadata().apply {
+        setLocation(location)
+        setReversedHorizontal(reverseHorizontal)
+    }
     val outputOptions = ImageCapture.OutputFileOptions.Builder(
         context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
-    ).build()
+    ).setMetadata(metadata).build()
 
     try {
         if (saveRawAndJpeg && imageCapture.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
@@ -2083,7 +2167,7 @@ private fun capturePhoto(
             }
             val rawOptions = ImageCapture.OutputFileOptions.Builder(
                 context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, rawValues
-            ).build()
+            ).setMetadata(metadata).build()
             // CameraX invokes this callback once for RAW_SENSOR and once for JPEG.
             // The order is not guaranteed; identify each result by getImageFormat().
             val completed = java.util.concurrent.atomic.AtomicInteger(0)
@@ -2126,7 +2210,7 @@ private fun capturePhoto(
                                 }.isSuccess
                             }
                             if (!processedByRawEngine && savedJpeg != null && processing.hasAdjustments) {
-                                runCatching { processCapturedJpeg(context, savedJpeg, processing) }
+                                runCatching { processCapturedJpeg(context, savedJpeg, processing, location, reverseHorizontal) }
                                     .onFailure {
                                         android.util.Log.e("LumaProCamera", "JPEG fallback processing failed; original camera JPEG retained", it)
                                     }
@@ -2155,7 +2239,7 @@ private fun capturePhoto(
                         // Enhancement runs afterwards and replaces the same MediaStore image.
                         executor.execute { onComplete(true) }
                         Thread({
-                            runCatching { processCapturedJpeg(context, savedUri, processing) }
+                            runCatching { processCapturedJpeg(context, savedUri, processing, location, reverseHorizontal) }
                                 .onFailure { android.util.Log.e("LumaProCamera", "JPEG enhancement failed; original camera JPEG retained", it) }
                         }, "LumaJpegFinish").start()
                     }
