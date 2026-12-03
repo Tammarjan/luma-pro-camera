@@ -2593,7 +2593,8 @@ private fun processCapturedJpeg(
             blacks = settings.blacks,
             hdrStrength = settings.hdrStrength
         )
-        val outputBitmap = source
+        // Save the processed pixels. Selecting source here silently discarded every adjustment.
+        val outputBitmap = processed ?: source
 
         val rotation = when (orientation) {
             ExifInterface.ORIENTATION_ROTATE_90 -> 90f
