@@ -1419,7 +1419,7 @@ private fun LumaCameraScreen() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        QuickCameraChip(if (aspectRatioWide) "16:9" else "4:3", !isCapturing) {
+                        QuickCameraChip(if (aspectRatioWide) "16:9" else "4:3", !isCapturing && !isRecordingVideo) {
                             if (!isCapturing) aspectRatioWide = !aspectRatioWide
                         }
                         QuickCameraChip(
