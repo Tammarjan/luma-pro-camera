@@ -30,3 +30,6 @@ APK output:
 The probe reads public Camera2 metadata. It does not open a capture session, submit vendor requests, change camera settings, modify the original MIUI camera, or touch Magisk modules. It cannot prove vendor-key ranges, physical sensor identity, Xiaomi multi-frame 50MP processing, or preview/capture image parity.
 
 The module is isolated from the existing `:app` module. The existing camera app and its source are not replaced by this probe.
+
+
+Build validation rerun after Camera2 key-list fix.
