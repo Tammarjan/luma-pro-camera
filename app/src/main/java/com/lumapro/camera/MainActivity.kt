@@ -199,20 +199,21 @@ private fun MiuiSettingsToggleRow(
     title: String,
     subtitle: String?,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }.padding(vertical = 17.dp),
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { onCheckedChange(!checked) }.padding(vertical = 17.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f).padding(end = 14.dp)) {
-            Text(title, color = Color(0xFF171717), fontSize = 17.sp)
+            Text(title, color = if (enabled) Color(0xFF171717) else Color(0xFF888888), fontSize = 17.sp)
             if (subtitle != null) {
                 Spacer(Modifier.height(3.dp))
-                Text(subtitle, color = Color(0xFF777777), fontSize = 13.sp, lineHeight = 17.sp)
+                Text(subtitle, color = Color(0xFF888888), fontSize = 13.sp, lineHeight = 17.sp)
             }
         }
-        androidx.compose.material3.Switch(checked = checked, onCheckedChange = onCheckedChange)
+        androidx.compose.material3.Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -221,13 +222,14 @@ private fun MiuiSettingsValueRow(
     title: String,
     value: String,
     onClick: () -> Unit,
-    subtitle: String? = null
+    subtitle: String? = null,
+    enabled: Boolean = true
 ) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 17.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 17.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = Color(0xFF171717), fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Text(title, color = if (enabled) Color(0xFF171717) else Color(0xFF888888), fontSize = 17.sp, modifier = Modifier.weight(1f))
             if (value.isNotEmpty()) Text(value, color = Color(0xFF929292), fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-            Text("›", color = Color(0xFFB5B5B5), fontSize = 26.sp, modifier = Modifier.padding(start = 10.dp))
+            if (enabled) Text("›", color = Color(0xFFB5B5B5), fontSize = 26.sp, modifier = Modifier.padding(start = 10.dp))
         }
         if (subtitle != null) {
             Spacer(Modifier.height(3.dp))
@@ -242,13 +244,11 @@ private fun LumaCameraScreen() {
     val haptic = LocalHapticFeedback.current
     var showGallery by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
-    var showMoreModes by remember { mutableStateOf(false) }
     var showQuickControls by remember { mutableStateOf(false) }
     var showAdjustments by remember { mutableStateOf(false) }
     var superResolutionMode by remember { mutableStateOf(false) }
     val miuiPrefs = remember(context) { context.getSharedPreferences("miui_camera_settings", Context.MODE_PRIVATE) }
     var settingsChooser by remember { mutableStateOf<String?>(null) }
-    var smartSuggestionsEnabled by remember { mutableStateOf(miuiPrefs.getBoolean("smart_suggestions", true)) }
     var notifyOrientation by remember { mutableStateOf(miuiPrefs.getBoolean("notify_orientation", false)) }
     var mirrorFrontCamera by remember { mutableStateOf(miuiPrefs.getBoolean("mirror_front_camera", true)) }
     var tapToTakePhoto by remember { mutableStateOf(miuiPrefs.getBoolean("tap_to_take_photo", false)) }
@@ -256,13 +256,11 @@ private fun LumaCameraScreen() {
     var volumeButtonFunction by remember { mutableStateOf(miuiPrefs.getString("volume_button_function", "Timer (2s)") ?: "Timer (2s)") }
     var shootWithScreenOff by remember { mutableStateOf(miuiPrefs.getBoolean("shoot_with_screen_off", false)) }
     var preserveSettings by remember { mutableStateOf(miuiPrefs.getBoolean("preserve_settings", true)) }
-    var customShutterSound by remember { mutableStateOf(miuiPrefs.getString("custom_shutter_sound", "Default") ?: "Default") }
     var saveLocationInfo by remember { mutableStateOf(miuiPrefs.getBoolean("save_location_info", true)) }
     var shutterSoundEnabled by remember { mutableStateOf(miuiPrefs.getBoolean("shutter_sound", true)) }
     var antiBanding by remember { mutableStateOf(miuiPrefs.getString("anti_banding", "50 Hz") ?: "50 Hz") }
     var pictureQuality by remember { mutableStateOf(miuiPrefs.getString("picture_quality", "High") ?: "High") }
     var videoEncoder by remember { mutableStateOf(miuiPrefs.getString("video_encoder", "H.264 High compatibility") ?: "H.264 High compatibility") }
-    var cameraPanelTab by remember { mutableIntStateOf(0) }
     val stockModeRailScroll = rememberScrollState()
     var focusedAdjustment by remember { mutableStateOf<String?>(null) }
     var galleryPhotos by remember { mutableStateOf<List<GalleryPhoto>>(emptyList()) }
@@ -683,6 +681,63 @@ private fun LumaCameraScreen() {
             .offset(y = stockTopHeight)
 
         if (hasPermission) {
+            // MIUI stock-style top toolbar: flash, expandable controls, and HDR.
+            Row(
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(stockTopHeight)
+                    .padding(horizontal = 14.dp)
+                    .statusBarsPadding(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    modifier = Modifier.size(42.dp).clickable(enabled = flashAvailable) {
+                        flashEnabled = !flashEnabled
+                        imageCapture?.flashMode =
+                            if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+                    },
+                    color = Color.Transparent,
+                    shape = CircleShape
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            if (flashEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                            contentDescription = if (flashEnabled) "Flash on" else "Flash off",
+                            tint = if (flashAvailable) Color.White else Color(0xFF777777),
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Surface(
+                    modifier = Modifier.size(width = 38.dp, height = 27.dp)
+                        .clickable { showQuickControls = true },
+                    color = Color(0xFF292929),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("⌄", color = Color.White, fontSize = 25.sp, lineHeight = 25.sp)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Surface(
+                    modifier = Modifier.size(width = 48.dp, height = 36.dp)
+                        .clickable(enabled = !isCapturing && !isRecordingVideo) {
+                            hdrMode = when (hdrMode) { 0 -> 1; 1 -> 2; else -> 0 }
+                        },
+                    color = if (hdrMode == 0) Color.Transparent else Color(0xFF3A3320),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            if (hdrMode == 2) "HDR+" else "HDR",
+                            color = if (hdrMode == 0) Color.White else Color(0xFFFFD54F),
+                            fontSize = 12.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                        )
+                    }
+                }
+            }
             CameraPreview(
                 modifier = stockPreviewBounds,
                 lensFacing = lensFacing,
@@ -1040,7 +1095,11 @@ private fun LumaCameraScreen() {
                             else -> false
                         }
                         Column(
-                            modifier = Modifier.clickable(enabled = !isRecordingVideo) {
+                            modifier = Modifier.clickable(
+                                enabled = !isRecordingVideo &&
+                                    (mode !in setOf("50MP", "Night", "Portrait") ||
+                                        lensFacing == CameraSelector.LENS_FACING_BACK)
+                            ) {
                                 when (mode) {
                                     "Night" -> {
                                         videoMode = false
@@ -1288,8 +1347,11 @@ private fun LumaCameraScreen() {
                             flashEnabled = !flashEnabled
                             imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
                         }
-                        QuickCameraChip(if (hdrMode == 0) "HDR OFF" else "HDR ON", true, hdrMode != 0) {
-                            hdrMode = if (hdrMode == 0) 1 else 0
+                        QuickCameraChip(
+                            when (hdrMode) { 0 -> "HDR OFF"; 1 -> "HDR"; else -> "HDR+" },
+                            true, hdrMode != 0
+                        ) {
+                            hdrMode = when (hdrMode) { 0 -> 1; 1 -> 2; else -> 0 }
                         }
                         QuickCameraChip(if (gridEnabled) "GRID ON" else "GRID", true, gridEnabled) {
                             gridEnabled = !gridEnabled
@@ -1333,39 +1395,6 @@ private fun LumaCameraScreen() {
             }
         }
 
-        if (showMoreModes) {
-            Dialog(onDismissRequest = { showMoreModes = false }) {
-                Column(
-                    Modifier.fillMaxWidth().background(Color(0xFF171717), RoundedCornerShape(22.dp)).padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("MORE MODES", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                        QuickCameraChip("CLOSE", true) { showMoreModes = false }
-                    }
-                    listOf("50MP Ultra HD", "Pro", "Panorama", "Short video", "Slow motion", "Time-lapse", "Documents").forEach { item ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                showMoreModes = false
-                                when (item) {
-                                    "50MP Ultra HD" -> {
-                                        videoMode = false
-                                        nightMode = false
-                                        superResolutionMode = true
-                                        fullResolutionEnabled = false
-                                    }
-                                    "Pro" -> { cameraPanelTab = 1; showSettings = true }
-                                    else -> Toast.makeText(context, "$item mode UI is reserved; capture pipeline is not implemented yet", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            color = Color(0xFF292929), shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(item, color = Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp))
-                        }
-                    }
-                }
-            }
-        }
         if (showAdjustments) {
             Dialog(onDismissRequest = { showAdjustments = false }) {
                 Column(
@@ -1426,7 +1455,11 @@ private fun LumaCameraScreen() {
                     }
                     Spacer(Modifier.height(30.dp))
                     MiuiSettingsSection("CAMERA")
-                    MiuiSettingsValueRow("Smart suggestions", "", onClick = { settingsChooser = "smart" })
+                    MiuiSettingsValueRow(
+                        "Smart suggestions", "Unavailable", onClick = {},
+                        subtitle = "Scene-aware suggestions are not implemented in this standalone camera app",
+                        enabled = false
+                    )
                     MiuiSettingsToggleRow("Notify about orientation",
                         "Get a directional prompt when your device is parallel to the ground",
                         notifyOrientation) {
@@ -1458,17 +1491,20 @@ private fun LumaCameraScreen() {
                     MiuiSettingsSection("GENERAL SETTINGS")
                     MiuiSettingsValueRow("Volume buttons function", volumeButtonFunction,
                         onClick = { settingsChooser = "volume" })
-                    MiuiSettingsToggleRow("Shoot with screen off",
-                        "When taking photos or video, screen will turn off after 3 minutes of inactivity",
-                        shootWithScreenOff) {
-                        shootWithScreenOff = it
-                        miuiPrefs.edit().putBoolean("shoot_with_screen_off", it).apply()
-                    }
+                    MiuiSettingsToggleRow(
+                        "Shoot with screen off",
+                        "Not supported while the standalone camera preview is active",
+                        shootWithScreenOff,
+                        enabled = false
+                    ) { }
                     MiuiSettingsValueRow("Preserve settings",
                         if (preserveSettings) "On" else "Off", onClick = { settingsChooser = "preserve" },
                         subtitle = "Preserve the previously used mode rather than automatically reset to default preferences")
-                    MiuiSettingsValueRow("Custom shutter sound", customShutterSound,
-                        onClick = { settingsChooser = "sound" })
+                    MiuiSettingsValueRow(
+                        "Custom shutter sound", "Unavailable", onClick = {},
+                        subtitle = "Xiaomi's custom shutter sound profiles are not exposed to this app",
+                        enabled = false
+                    )
                     MiuiSettingsToggleRow("Save location info", null, saveLocationInfo) {
                         if (!it) {
                             saveLocationInfo = false
@@ -1486,14 +1522,13 @@ private fun LumaCameraScreen() {
                             }
                         }
                     }
-                    MiuiSettingsToggleRow("Shutter sound", null, shutterSoundEnabled) {
-                        shutterSoundEnabled = it
-                        miuiPrefs.edit().putBoolean("shutter_sound", it).apply()
-                    }
+                    MiuiSettingsToggleRow(
+                        "Shutter sound", "Controlled by Android / device camera policy",
+                        shutterSoundEnabled, enabled = false
+                    ) { }
                     MiuiSettingsValueRow("Anti banding", antiBanding, onClick = { settingsChooser = "banding" })
                     MiuiSettingsValueRow("Restore default settings", "", onClick = {
                         miuiPrefs.edit().clear().apply()
-                        smartSuggestionsEnabled = true
                         notifyOrientation = false
                         mirrorFrontCamera = true
                         tapToTakePhoto = false
@@ -1501,7 +1536,6 @@ private fun LumaCameraScreen() {
                         volumeButtonFunction = "Timer (2s)"
                         shootWithScreenOff = false
                         preserveSettings = true
-                        customShutterSound = "Default"
                         saveLocationInfo = true
                         shutterSoundEnabled = true
                         antiBanding = "50 Hz"
@@ -1558,31 +1592,26 @@ private fun LumaCameraScreen() {
         if (settingsChooser != null) {
             val key = settingsChooser
             val options = when (key) {
-                "smart" -> listOf("On", "Off")
                 "quality" -> listOf("Low", "Standard", "High", "Super")
                 "encoder" -> listOf("H.264 High compatibility", "H.265 High performance")
                 "volume" -> listOf("Shutter", "Timer (2s)", "Zoom", "Volume")
                 "preserve" -> listOf("On", "Off")
-                "sound" -> listOf("Default", "Retro", "Modern", "Film")
                 "banding" -> listOf("Off", "50 Hz", "60 Hz", "Auto")
                 else -> emptyList()
             }
             Dialog(onDismissRequest = { settingsChooser = null }) {
                 Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(18.dp)) {
                     Text(when (key) {
-                        "smart" -> "Smart suggestions"
                         "quality" -> "Picture quality"
                         "encoder" -> "Video encoder"
                         "volume" -> "Volume buttons function"
                         "preserve" -> "Preserve settings"
-                        "sound" -> "Custom shutter sound"
                         else -> "Anti banding"
                     }, color = Color(0xFF202124), style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(10.dp))
                     options.forEach { option ->
                         Surface(Modifier.fillMaxWidth().clickable {
                             when (key) {
-                                "smart" -> { smartSuggestionsEnabled = option == "On"; miuiPrefs.edit().putBoolean("smart_suggestions", smartSuggestionsEnabled).apply() }
                                 "quality" -> {
                                     pictureQuality = option
                                     jpegQuality = when (option) { "Low" -> 80; "Standard" -> 90; "High" -> 95; else -> 100 }
@@ -1591,7 +1620,6 @@ private fun LumaCameraScreen() {
                                 "encoder" -> { videoEncoder = option; miuiPrefs.edit().putString("video_encoder", option).apply() }
                                 "volume" -> { volumeButtonFunction = option; miuiPrefs.edit().putString("volume_button_function", option).apply() }
                                 "preserve" -> { preserveSettings = option == "On"; miuiPrefs.edit().putBoolean("preserve_settings", preserveSettings).apply() }
-                                "sound" -> { customShutterSound = option; miuiPrefs.edit().putString("custom_shutter_sound", option).apply() }
                                 "banding" -> { antiBanding = option; miuiPrefs.edit().putString("anti_banding", option).apply() }
                             }
                             settingsChooser = null
