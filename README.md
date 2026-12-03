@@ -19,6 +19,7 @@ Hardware capabilities vary by handset and firmware. RAW, manual sensor controls,
 - Lower 1× / 2× zoom shortcuts where supported; 50MP mode stays at 1×.
 - Horizontal Time-lapse, Video, Photo, Portrait, Night and 50MP mode rail.
 - Gallery thumbnail, shutter and rear/front switch.
+- Expandable Pro panel exposes supported exposure compensation, manual ISO/shutter, manual focus, white balance, RAW+JPEG, higher-resolution JPEG selection and live hardware diagnostics.
 - Camera mode can be remembered across launches when Preserve settings is enabled.
 - Orientation notification can display when the handset is held parallel to the ground.
 
