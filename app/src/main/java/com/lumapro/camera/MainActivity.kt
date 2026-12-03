@@ -259,6 +259,7 @@ private fun LumaCameraScreen() {
     var pictureQuality by remember { mutableStateOf(miuiPrefs.getString("picture_quality", "High") ?: "High") }
     var videoEncoder by remember { mutableStateOf(miuiPrefs.getString("video_encoder", "H.264 High compatibility") ?: "H.264 High compatibility") }
     var cameraPanelTab by remember { mutableIntStateOf(0) }
+    val stockModeRailScroll = rememberScrollState()
     var focusedAdjustment by remember { mutableStateOf<String?>(null) }
     var galleryPhotos by remember { mutableStateOf<List<GalleryPhoto>>(emptyList()) }
     var selectedPhoto by remember { mutableStateOf<GalleryPhoto?>(null) }
@@ -389,6 +390,10 @@ private fun LumaCameraScreen() {
     var manualFocusEnabled by remember { mutableStateOf(false) }
     var supportedWbModes by remember { mutableStateOf(listOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)) }
     var selectedWbMode by remember { mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO) }
+
+    LaunchedEffect(superResolutionMode, stockModeRailScroll.maxValue) {
+        if (superResolutionMode) stockModeRailScroll.scrollTo(stockModeRailScroll.maxValue)
+    }
 
     val rawDevelopLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !rawDeveloping) {
@@ -971,7 +976,7 @@ private fun LumaCameraScreen() {
                 Row(
                     modifier = Modifier.fillMaxWidth()
                         .height(58.dp)
-                        .horizontalScroll(rememberScrollState())
+                        .horizontalScroll(stockModeRailScroll)
                         .padding(horizontal = 17.dp),
                     horizontalArrangement = Arrangement.spacedBy(29.dp),
                     verticalAlignment = Alignment.CenterVertically
