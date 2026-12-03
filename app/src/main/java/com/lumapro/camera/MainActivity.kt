@@ -24,6 +24,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.exifinterface.media.ExifInterface
 import android.media.MediaFormat
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaMuxer
+import java.nio.ByteBuffer
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -311,6 +315,7 @@ private fun LumaCameraScreen() {
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var activeRecording by remember { mutableStateOf<Recording?>(null) }
     var videoMode by remember { mutableStateOf(false) }
+    var timeLapseMode by remember { mutableStateOf(false) }
     var nightMode by remember { mutableStateOf(false) }
     var isRecordingVideo by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
@@ -395,7 +400,8 @@ private fun LumaCameraScreen() {
     LaunchedEffect(Unit) {
         if (preserveSettings) {
             when (miuiPrefs.getString("last_camera_mode", "Photo")) {
-                "Video" -> { videoMode = true; nightMode = false; superResolutionMode = false }
+                "Video" -> { videoMode = true; timeLapseMode = false; nightMode = false; superResolutionMode = false }
+                "Time-lapse" -> { videoMode = true; timeLapseMode = true; nightMode = false; superResolutionMode = false }
                 "Night" -> { videoMode = false; nightMode = true; superResolutionMode = false }
                 "50MP" -> { videoMode = false; nightMode = false; superResolutionMode = true }
                 else -> { videoMode = false; nightMode = false; superResolutionMode = false }
@@ -407,6 +413,7 @@ private fun LumaCameraScreen() {
         if (!cameraModeRestored) return@LaunchedEffect
         if (preserveSettings) {
             val currentMode = when {
+                timeLapseMode -> "Time-lapse"
                 videoMode -> "Video"
                 nightMode -> "Night"
                 superResolutionMode -> "50MP"
@@ -974,6 +981,7 @@ private fun LumaCameraScreen() {
                             "Photo" -> !videoMode && !nightMode && !superResolutionMode
                             "Video" -> videoMode
                             "50MP" -> superResolutionMode
+                            "Time-lapse" -> timeLapseMode
                             else -> false
                         }
                         Column(
@@ -981,16 +989,25 @@ private fun LumaCameraScreen() {
                                 when (mode) {
                                     "Night" -> {
                                         videoMode = false
+                                        timeLapseMode = false
                                         superResolutionMode = false
                                         nightMode = !nightMode
                                     }
                                     "Photo" -> {
                                         videoMode = false
+                                        timeLapseMode = false
                                         nightMode = false
                                         superResolutionMode = false
                                     }
                                     "Video" -> {
                                         videoMode = true
+                                        timeLapseMode = false
+                                        nightMode = false
+                                        superResolutionMode = false
+                                    }
+                                    "Time-lapse" -> {
+                                        videoMode = true
+                                        timeLapseMode = true
                                         nightMode = false
                                         superResolutionMode = false
                                     }
@@ -1000,8 +1017,7 @@ private fun LumaCameraScreen() {
                                         superResolutionMode = !superResolutionMode
                                         if (superResolutionMode) fullResolutionEnabled = false
                                     }
-                                    "Portrait" -> Toast.makeText(context, "Portrait capture pipeline is not yet implemented", Toast.LENGTH_SHORT).show()
-                                    "Time-lapse" -> Toast.makeText(context, "Time-lapse capture pipeline is not yet implemented", Toast.LENGTH_SHORT).show()
+                                    "Portrait" -> Toast.makeText(context, "Portrait depth capture is unavailable on the current Luma pipeline", Toast.LENGTH_SHORT).show()
                                 }
                             },
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -1086,20 +1102,37 @@ private fun LumaCameraScreen() {
                                 if (!hasAudioPermission && !audioPermissionAsked) {
                                     audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 } else runCatching {
+                                    val recordingAsTimeLapse = timeLapseMode
                                     val pending = useCase.output.prepareRecording(context, output)
-                                    val configured = if (hasAudioPermission) pending.withAudioEnabled() else pending
+                                    val configured = if (hasAudioPermission && !recordingAsTimeLapse) pending.withAudioEnabled() else pending
                                     activeRecording = configured.start(ContextCompat.getMainExecutor(context)) { event ->
                                         when (event) {
                                             is VideoRecordEvent.Start -> isRecordingVideo = true
                                             is VideoRecordEvent.Finalize -> {
                                                 isRecordingVideo = false
                                                 activeRecording = null
-                                                Toast.makeText(
-                                                    context,
-                                                    if (!event.hasError()) "Video saved to Movies/Luma Pro Camera"
-                                                    else "Video recording failed",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
+                                                if (event.hasError()) {
+                                                    Toast.makeText(context, "Video recording failed", Toast.LENGTH_SHORT).show()
+                                                } else if (recordingAsTimeLapse && event.outputResults.outputUri != Uri.EMPTY) {
+                                                    Toast.makeText(context, "Creating 8× time-lapse video…", Toast.LENGTH_SHORT).show()
+                                                    Thread({
+                                                        val result = createAcceleratedTimeLapse(
+                                                            context,
+                                                            event.outputResults.outputUri,
+                                                            speedMultiplier = 8
+                                                        )
+                                                        ContextCompat.getMainExecutor(context).execute {
+                                                            result.onSuccess {
+                                                                Toast.makeText(context, "Time-lapse saved to Movies/Luma Pro Camera", Toast.LENGTH_LONG).show()
+                                                            }.onFailure { error ->
+                                                                android.util.Log.e("LumaProCamera", "Time-lapse processing failed", error)
+                                                                Toast.makeText(context, "Time-lapse processing failed: ${error.message ?: error.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                                                            }
+                                                        }
+                                                    }, "LumaTimeLapse").start()
+                                                } else {
+                                                    Toast.makeText(context, "Video saved to Movies/Luma Pro Camera", Toast.LENGTH_SHORT).show()
+                                                }
                                             }
                                         }
                                     }
@@ -2612,6 +2645,98 @@ private fun capturePhoto(
 }
 
 @Suppress("DEPRECATION")
+private fun createAcceleratedTimeLapse(
+    context: Context,
+    sourceUri: Uri,
+    speedMultiplier: Int
+): Result<Uri> = runCatching {
+    require(speedMultiplier in 2..30) { "Invalid time-lapse speed" }
+    val extractor = MediaExtractor()
+    val tempOutput = File(context.cacheDir, "luma_timelapse_${System.nanoTime()}.mp4")
+    var muxer: MediaMuxer? = null
+    try {
+        extractor.setDataSource(context, sourceUri, null)
+        val videoTrack = (0 until extractor.trackCount).firstOrNull { index ->
+            runCatching {
+                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            }.getOrDefault(false)
+        } ?: error("Recorded video has no video track")
+        val format = extractor.getTrackFormat(videoTrack)
+        muxer = MediaMuxer(tempOutput.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val outputTrack = muxer.addTrack(format)
+        val rotation = runCatching {
+            if (format.containsKey(MediaFormat.KEY_ROTATION)) format.getInteger(MediaFormat.KEY_ROTATION) else 0
+        }.getOrDefault(0)
+        if (rotation in setOf(90, 180, 270)) muxer.setOrientationHint(rotation)
+        extractor.selectTrack(videoTrack)
+        muxer.start()
+
+        val maxInputSize = runCatching {
+            format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceIn(256 * 1024, 12 * 1024 * 1024)
+        }.getOrDefault(4 * 1024 * 1024)
+        val buffer = ByteBuffer.allocateDirect(maxInputSize)
+        val info = MediaCodec.BufferInfo()
+        var firstPresentationTime = -1L
+        var lastOutputPresentationTime = -1L
+        var samplesWritten = 0
+
+        while (true) {
+            buffer.clear()
+            val sampleSize = extractor.readSampleData(buffer, 0)
+            if (sampleSize < 0) break
+            check(sampleSize <= buffer.capacity()) { "Encoded frame exceeds the time-lapse buffer size" }
+            val sourceTime = extractor.sampleTime
+            if (sourceTime >= 0L) {
+                if (firstPresentationTime < 0L) firstPresentationTime = sourceTime
+                var outputTime = ((sourceTime - firstPresentationTime).coerceAtLeast(0L)) / speedMultiplier
+                if (outputTime <= lastOutputPresentationTime) outputTime = lastOutputPresentationTime + 1L
+                info.set(0, sampleSize, outputTime, extractor.sampleFlags)
+                muxer.writeSampleData(outputTrack, buffer, info)
+                lastOutputPresentationTime = outputTime
+                samplesWritten++
+            }
+            if (!extractor.advance()) break
+        }
+        check(samplesWritten > 0) { "No video frames could be processed" }
+        muxer.stop()
+        muxer.release()
+        muxer = null
+    } finally {
+        runCatching { muxer?.stop() }
+        runCatching { muxer?.release() }
+        extractor.release()
+    }
+
+    val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+    val values = ContentValues().apply {
+        put(MediaStore.Video.Media.DISPLAY_NAME, "Luma_Timelapse_$stamp.mp4")
+        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Luma Pro Camera")
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+    }
+    val outputUri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+        ?: error("Could not create the time-lapse video")
+    try {
+        context.contentResolver.openOutputStream(outputUri, "w")?.use { output ->
+            tempOutput.inputStream().use { input -> input.copyTo(output) }
+            output.flush()
+        } ?: error("Could not save the time-lapse video")
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val ready = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+            context.contentResolver.update(outputUri, ready, null, null)
+        }
+        runCatching { context.contentResolver.delete(sourceUri, null, null) }
+    } catch (error: Throwable) {
+        runCatching { context.contentResolver.delete(outputUri, null, null) }
+        throw error
+    } finally {
+        tempOutput.delete()
+    }
+    outputUri
+}
+
 private fun captureRedmi13C50Mp(
     context: Context,
     flashEnabled: Boolean,
