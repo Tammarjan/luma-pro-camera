@@ -318,6 +318,7 @@ private fun LumaCameraScreen() {
     var timeLapseMode by remember { mutableStateOf(false) }
     var nightMode by remember { mutableStateOf(false) }
     var nightExtensionActive by remember { mutableStateOf(false) }
+    var hdrExtensionActive by remember { mutableStateOf(false) }
     var portraitMode by remember { mutableStateOf(false) }
     var isRecordingVideo by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
@@ -362,6 +363,7 @@ private fun LumaCameraScreen() {
     var liveShadows by remember { mutableFloatStateOf(0f) }
     var hdrMode by remember { mutableIntStateOf(0) } // 0=off, 1=HDR, 2=HDR+
     val hdrStrength = when (hdrMode) { 1 -> 0.30f; 2 -> 0.55f; else -> 0f }
+    val effectiveHdrStrength = if (hdrExtensionActive) 0f else hdrStrength
     var selectedLiveLook by remember { mutableStateOf("STANDARD") }
     var zoomRatio by remember { mutableStateOf(1f) }
     var minZoomRatio by remember { mutableStateOf(1f) }
@@ -621,7 +623,7 @@ private fun LumaCameraScreen() {
                         denoise = liveDenoise, colorNoiseReduction = liveColorNoiseReduction,
                         sharpening = liveSharpening, clarity = liveClarity, texture = liveTexture,
                         highlights = liveHighlights, shadows = liveShadows,
-                        whites = liveWhites, blacks = liveBlacks, hdrStrength = hdrStrength,
+                        whites = liveWhites, blacks = liveBlacks, hdrStrength = effectiveHdrStrength,
                         jpegQuality = jpegQuality
                     ),
                     complete
@@ -686,6 +688,13 @@ private fun LumaCameraScreen() {
                 lensFacing = lensFacing,
                 videoMode = videoMode,
                 nightMode = nightMode,
+                hdrRequested = hdrMode != 0,
+                onHdrExtensionAvailabilityChanged = { available ->
+                    hdrExtensionActive = available
+                    if (hdrMode != 0 && available) {
+                        Toast.makeText(context, "OEM HDR enabled", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 onNightExtensionAvailabilityChanged = { available ->
                     nightExtensionActive = available
                     if (nightMode && available) {
@@ -717,8 +726,8 @@ private fun LumaCameraScreen() {
                 liveTexture = liveTexture,
                 liveHighlights = liveHighlights,
                 liveShadows = liveShadows,
-                hdrStrength = hdrStrength,
-                liveProcessingEnabled = (kotlin.math.abs(liveBrightness) > 0.001f || kotlin.math.abs(liveContrast) > 0.001f || kotlin.math.abs(liveSaturation) > 0.001f || kotlin.math.abs(liveWarmth) > 0.001f || kotlin.math.abs(liveTint) > 0.001f || liveDenoise > 0.001f || liveColorNoiseReduction > 0.001f || kotlin.math.abs(liveWhites) > 0.001f || kotlin.math.abs(liveBlacks) > 0.001f || liveSharpening > 0.001f || liveClarity > 0.001f || liveTexture > 0.001f || liveHighlights > 0.001f || liveShadows > 0.001f || hdrStrength > 0.001f),
+                hdrStrength = effectiveHdrStrength,
+                liveProcessingEnabled = (kotlin.math.abs(liveBrightness) > 0.001f || kotlin.math.abs(liveContrast) > 0.001f || kotlin.math.abs(liveSaturation) > 0.001f || kotlin.math.abs(liveWarmth) > 0.001f || kotlin.math.abs(liveTint) > 0.001f || liveDenoise > 0.001f || liveColorNoiseReduction > 0.001f || kotlin.math.abs(liveWhites) > 0.001f || kotlin.math.abs(liveBlacks) > 0.001f || liveSharpening > 0.001f || liveClarity > 0.001f || liveTexture > 0.001f || liveHighlights > 0.001f || liveShadows > 0.001f || effectiveHdrStrength > 0.001f),
                 jpegQuality = jpegQuality,
                 antiBanding = antiBanding,
                 autoFrameRate = autoFrameRate,
@@ -3140,6 +3149,8 @@ private fun CameraPreview(
     lensFacing: Int,
     videoMode: Boolean,
     nightMode: Boolean,
+    hdrRequested: Boolean,
+    onHdrExtensionAvailabilityChanged: (Boolean) -> Unit,
     onNightExtensionAvailabilityChanged: (Boolean) -> Unit,
     portraitMode: Boolean,
     onPortraitExtensionAvailabilityChanged: (Boolean) -> Unit,
@@ -3188,64 +3199,79 @@ private fun CameraPreview(
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var bokehCameraSelector by remember { mutableStateOf<CameraSelector?>(null) }
     var nightCameraSelector by remember { mutableStateOf<CameraSelector?>(null) }
+    var hdrCameraSelector by remember { mutableStateOf<CameraSelector?>(null) }
     var activeMedia3Effect by remember { mutableStateOf<Media3Effect?>(null) }
 
-    LaunchedEffect(lensFacing, portraitMode, nightMode) {
-        if (!portraitMode && !nightMode) {
+    LaunchedEffect(lensFacing, portraitMode, nightMode, hdrRequested) {
+        if (!portraitMode && !nightMode && !hdrRequested) {
             bokehCameraSelector = null
             nightCameraSelector = null
+            hdrCameraSelector = null
             onNightExtensionAvailabilityChanged(false)
+            onHdrExtensionAvailabilityChanged(false)
         } else if (lensFacing != CameraSelector.LENS_FACING_BACK) {
             bokehCameraSelector = null
             nightCameraSelector = null
+            hdrCameraSelector = null
             if (portraitMode) onPortraitExtensionAvailabilityChanged(false)
             if (nightMode) onNightExtensionAvailabilityChanged(false)
+            if (hdrRequested) onHdrExtensionAvailabilityChanged(false)
         } else {
-            val requestedMode = if (portraitMode) ExtensionMode.BOKEH else ExtensionMode.NIGHT
-            val executor = ContextCompat.getMainExecutor(context)
-            val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
-            cameraProviderFuture.addListener({
-                val provider = runCatching { cameraProviderFuture.get() }.getOrNull()
-                if (provider == null) {
-                    if (portraitMode) onPortraitExtensionAvailabilityChanged(false)
-                    if (nightMode) onNightExtensionAvailabilityChanged(false)
-                    bokehCameraSelector = null
-                    nightCameraSelector = null
-                } else {
-                    val extensionsFuture = ExtensionsManager.getInstanceAsync(context, provider)
-                    extensionsFuture.addListener({
-                        val result = runCatching {
-                            val manager = extensionsFuture.get()
-                            val baseSelector = CameraSelector.Builder()
-                                .requireLensFacing(CameraSelector.LENS_FACING_BACK)
-                                .build()
-                            if (!manager.isExtensionAvailable(baseSelector, requestedMode)) null
-                            else manager.getExtensionEnabledCameraSelector(baseSelector, requestedMode)
-                        }
-                        result.onSuccess { selector ->
-                            if (portraitMode) {
-                                bokehCameraSelector = selector
-                                nightCameraSelector = null
-                                onPortraitExtensionAvailabilityChanged(selector != null)
-                            } else {
-                                nightCameraSelector = selector
-                                bokehCameraSelector = null
-                                onNightExtensionAvailabilityChanged(selector != null)
+            val requestedMode = when {
+                portraitMode -> ExtensionMode.BOKEH
+                nightMode -> ExtensionMode.NIGHT
+                hdrRequested -> ExtensionMode.HDR
+                else -> null
+            }
+            if (requestedMode != null) {
+                val executor = ContextCompat.getMainExecutor(context)
+                val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+                cameraProviderFuture.addListener({
+                    val provider = runCatching { cameraProviderFuture.get() }.getOrNull()
+                    if (provider == null) {
+                        if (portraitMode) onPortraitExtensionAvailabilityChanged(false)
+                        if (nightMode) onNightExtensionAvailabilityChanged(false)
+                        if (hdrRequested) onHdrExtensionAvailabilityChanged(false)
+                        bokehCameraSelector = null
+                        nightCameraSelector = null
+                        hdrCameraSelector = null
+                    } else {
+                        val extensionsFuture = ExtensionsManager.getInstanceAsync(context, provider)
+                        extensionsFuture.addListener({
+                            val result = runCatching {
+                                val manager = extensionsFuture.get()
+                                val baseSelector = CameraSelector.Builder()
+                                    .requireLensFacing(CameraSelector.LENS_FACING_BACK)
+                                    .build()
+                                if (!manager.isExtensionAvailable(baseSelector, requestedMode)) null
+                                else manager.getExtensionEnabledCameraSelector(baseSelector, requestedMode)
                             }
-                        }.onFailure { error ->
-                            android.util.Log.w(
-                                "LumaProCamera",
-                                "OEM ${if (portraitMode) "Bokeh" else "Night"} extension query failed",
-                                error
-                            )
-                            bokehCameraSelector = null
-                            nightCameraSelector = null
-                            if (portraitMode) onPortraitExtensionAvailabilityChanged(false)
-                            if (nightMode) onNightExtensionAvailabilityChanged(false)
-                        }
-                    }, executor)
-                }
-            }, executor)
+                            result.onSuccess { selector ->
+                                bokehCameraSelector = if (requestedMode == ExtensionMode.BOKEH) selector else null
+                                nightCameraSelector = if (requestedMode == ExtensionMode.NIGHT) selector else null
+                                hdrCameraSelector = if (requestedMode == ExtensionMode.HDR) selector else null
+                                when (requestedMode) {
+                                    ExtensionMode.BOKEH -> onPortraitExtensionAvailabilityChanged(selector != null)
+                                    ExtensionMode.NIGHT -> onNightExtensionAvailabilityChanged(selector != null)
+                                    ExtensionMode.HDR -> onHdrExtensionAvailabilityChanged(selector != null)
+                                }
+                            }.onFailure { error ->
+                                android.util.Log.w(
+                                    "LumaProCamera",
+                                    "OEM ${requestedMode.name} extension query failed",
+                                    error
+                                )
+                                bokehCameraSelector = null
+                                nightCameraSelector = null
+                                hdrCameraSelector = null
+                                if (portraitMode) onPortraitExtensionAvailabilityChanged(false)
+                                if (nightMode) onNightExtensionAvailabilityChanged(false)
+                                if (hdrRequested) onHdrExtensionAvailabilityChanged(false)
+                            }
+                        }, executor)
+                    }
+                }, executor)
+            }
         }
     }
     LaunchedEffect(activeMedia3Effect, liveProcessingEnabled, liveBrightness, liveContrast, liveSaturation, liveWarmth, liveTint, liveDenoise, liveColorNoiseReduction, liveWhites, liveBlacks, liveSharpening, liveClarity, liveTexture, liveHighlights, liveShadows, hdrStrength) {
@@ -3283,7 +3309,7 @@ private fun CameraPreview(
         factory = { previewView }
     )
 
-    DisposableEffect(previewView, lifecycleOwner, lensFacing, videoMode, nightMode, nightCameraSelector, portraitMode, bokehCameraSelector, cameraRestartToken, jpegQuality, antiBanding, autoFrameRate, videoEncoder, maximizeQuality, rawCaptureEnabled, aspectRatioWide, fullResolutionEnabled, analysisEnabled) {
+    DisposableEffect(previewView, lifecycleOwner, lensFacing, videoMode, nightMode, nightCameraSelector, portraitMode, bokehCameraSelector, hdrRequested, hdrCameraSelector, cameraRestartToken, jpegQuality, antiBanding, autoFrameRate, videoEncoder, maximizeQuality, rawCaptureEnabled, aspectRatioWide, fullResolutionEnabled, analysisEnabled) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         val executor = ContextCompat.getMainExecutor(context)
         val analysisExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -3310,6 +3336,7 @@ private fun CameraPreview(
                 val selector = when {
                     portraitMode && bokehCameraSelector != null -> bokehCameraSelector!!
                     nightMode && nightCameraSelector != null -> nightCameraSelector!!
+                    hdrRequested && hdrCameraSelector != null -> hdrCameraSelector!!
                     else -> baseSelector
                 }
                 val supportedFormats = runCatching {
