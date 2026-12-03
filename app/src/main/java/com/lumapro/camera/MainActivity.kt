@@ -228,6 +228,7 @@ private fun LumaCameraScreen() {
     var showGallery by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showMoreModes by remember { mutableStateOf(false) }
+    var showAdjustments by remember { mutableStateOf(false) }
     var superResolutionMode by remember { mutableStateOf(false) }
     val miuiPrefs = remember(context) { context.getSharedPreferences("miui_camera_settings", Context.MODE_PRIVATE) }
     var settingsChooser by remember { mutableStateOf<String?>(null) }
@@ -331,6 +332,9 @@ private fun LumaCameraScreen() {
     var liveWarmth by remember { mutableFloatStateOf(0f) }
     var liveTint by remember { mutableFloatStateOf(0f) }
     var liveDenoise by remember { mutableFloatStateOf(0f) }
+    var liveColorNoiseReduction by remember { mutableFloatStateOf(0f) }
+    var liveWhites by remember { mutableFloatStateOf(0f) }
+    var liveBlacks by remember { mutableFloatStateOf(0f) }
     var liveSharpening by remember { mutableFloatStateOf(0f) }
     var liveClarity by remember { mutableFloatStateOf(0f) }
     var liveTexture by remember { mutableFloatStateOf(0f) }
@@ -379,7 +383,7 @@ private fun LumaCameraScreen() {
             rawDeveloping = true
             cameraScope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    runCatching { developDngToJpeg(context, uri, if (liveDenoise <= 0.001f) 0.65f else liveDenoise, liveBrightness, liveContrast, liveSaturation, liveWarmth, liveTint, liveSharpening, liveClarity, liveTexture, liveHighlights, liveShadows) }
+                    runCatching { developDngToJpeg(context, uri, if (liveDenoise <= 0.001f) 0.65f else liveDenoise, liveBrightness, liveContrast, liveSaturation, liveWarmth, liveTint, liveSharpening, liveClarity, liveTexture, liveHighlights, liveShadows, liveColorNoiseReduction, liveWhites, liveBlacks, hdrStrength) }
                 }
                 rawDeveloping = false
                 // The system document picker backgrounds the Activity. Always recreate the
@@ -406,6 +410,9 @@ private fun LumaCameraScreen() {
             liveWarmth = number("warmth", 0f, -1f, 1f)
             liveTint = number("tint", 0f, -1f, 1f)
             liveDenoise = number("denoise", 0f, 0f, 1f)
+            liveColorNoiseReduction = number("colorNoiseReduction", 0f, 0f, 1f)
+            liveWhites = number("whites", 0f, -1f, 1f)
+            liveBlacks = number("blacks", 0f, -1f, 1f)
             liveSharpening = number("sharpening", 0f, 0f, 1f)
             liveClarity = number("clarity", 0f, 0f, 1f)
             liveTexture = number("texture", 0f, 0f, 1f)
@@ -430,6 +437,9 @@ private fun LumaCameraScreen() {
                 put("warmth", liveWarmth.toDouble())
                 put("tint", liveTint.toDouble())
                 put("denoise", liveDenoise.toDouble())
+                put("colorNoiseReduction", liveColorNoiseReduction.toDouble())
+                put("whites", liveWhites.toDouble())
+                put("blacks", liveBlacks.toDouble())
                 put("sharpening", liveSharpening.toDouble())
                 put("clarity", liveClarity.toDouble())
                 put("texture", liveTexture.toDouble())
@@ -543,9 +553,10 @@ private fun LumaCameraScreen() {
                     PhotoProcessingSettings(
                         brightness = liveBrightness, contrast = liveContrast,
                         saturation = liveSaturation, warmth = liveWarmth, tint = liveTint,
-                        denoise = liveDenoise, sharpening = liveSharpening,
-                        clarity = liveClarity, texture = liveTexture,
-                        highlights = liveHighlights, shadows = liveShadows
+                        denoise = liveDenoise, colorNoiseReduction = liveColorNoiseReduction,
+                        sharpening = liveSharpening, clarity = liveClarity, texture = liveTexture,
+                        highlights = liveHighlights, shadows = liveShadows,
+                        whites = liveWhites, blacks = liveBlacks, hdrStrength = hdrStrength
                     ),
                     complete
                 )
@@ -606,13 +617,16 @@ private fun LumaCameraScreen() {
                 liveWarmth = liveWarmth,
                 liveTint = liveTint,
                 liveDenoise = liveDenoise,
+                liveColorNoiseReduction = liveColorNoiseReduction,
+                liveWhites = liveWhites,
+                liveBlacks = liveBlacks,
                 liveSharpening = liveSharpening,
                 liveClarity = liveClarity,
                 liveTexture = liveTexture,
                 liveHighlights = liveHighlights,
                 liveShadows = liveShadows,
                 hdrStrength = hdrStrength,
-                liveProcessingEnabled = (kotlin.math.abs(liveBrightness) > 0.001f || kotlin.math.abs(liveContrast) > 0.001f || kotlin.math.abs(liveSaturation) > 0.001f || kotlin.math.abs(liveWarmth) > 0.001f || kotlin.math.abs(liveTint) > 0.001f || liveDenoise > 0.001f || liveSharpening > 0.001f || liveClarity > 0.001f || liveTexture > 0.001f || liveHighlights > 0.001f || liveShadows > 0.001f || hdrStrength > 0.001f),
+                liveProcessingEnabled = (kotlin.math.abs(liveBrightness) > 0.001f || kotlin.math.abs(liveContrast) > 0.001f || kotlin.math.abs(liveSaturation) > 0.001f || kotlin.math.abs(liveWarmth) > 0.001f || kotlin.math.abs(liveTint) > 0.001f || liveDenoise > 0.001f || liveColorNoiseReduction > 0.001f || kotlin.math.abs(liveWhites) > 0.001f || kotlin.math.abs(liveBlacks) > 0.001f || liveSharpening > 0.001f || liveClarity > 0.001f || liveTexture > 0.001f || liveHighlights > 0.001f || liveShadows > 0.001f || hdrStrength > 0.001f),
                 jpegQuality = jpegQuality,
                 antiBanding = antiBanding,
                 autoFrameRate = autoFrameRate,
@@ -2073,12 +2087,13 @@ private fun captureNightPhoto(
 private data class PhotoProcessingSettings(
     val brightness: Float, val contrast: Float, val saturation: Float,
     val warmth: Float, val tint: Float, val denoise: Float,
-    val sharpening: Float, val clarity: Float, val texture: Float,
-    val highlights: Float, val shadows: Float
+    val colorNoiseReduction: Float, val sharpening: Float, val clarity: Float,
+    val texture: Float, val highlights: Float, val shadows: Float,
+    val whites: Float, val blacks: Float, val hdrStrength: Float
 ) {
     val hasAdjustments: Boolean
-        get() = listOf(brightness, contrast, saturation, warmth, tint, denoise,
-            sharpening, clarity, texture, highlights, shadows)
+        get() = listOf(brightness, contrast, saturation, warmth, tint, denoise, colorNoiseReduction,
+            sharpening, clarity, texture, highlights, shadows, whites, blacks, hdrStrength)
             .any { kotlin.math.abs(it) > 0.001f }
 }
 
@@ -2566,6 +2581,9 @@ private fun CameraPreview(
     liveWarmth: Float,
     liveTint: Float,
     liveDenoise: Float,
+    liveColorNoiseReduction: Float,
+    liveWhites: Float,
+    liveBlacks: Float,
     liveSharpening: Float,
     liveClarity: Float,
     liveTexture: Float,
@@ -2600,7 +2618,7 @@ private fun CameraPreview(
 
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var activeMedia3Effect by remember { mutableStateOf<Media3Effect?>(null) }
-    LaunchedEffect(activeMedia3Effect, liveProcessingEnabled, liveBrightness, liveContrast, liveSaturation, liveWarmth, liveTint, liveDenoise, liveSharpening, liveClarity, liveTexture, liveHighlights, liveShadows, hdrStrength) {
+    LaunchedEffect(activeMedia3Effect, liveProcessingEnabled, liveBrightness, liveContrast, liveSaturation, liveWarmth, liveTint, liveDenoise, liveColorNoiseReduction, liveWhites, liveBlacks, liveSharpening, liveClarity, liveTexture, liveHighlights, liveShadows, hdrStrength) {
         val effects = if (liveProcessingEnabled) {
             listOf(
                 Brightness(liveBrightness.coerceIn(-1f, 1f)),
@@ -2611,7 +2629,7 @@ private fun CameraPreview(
                     .setGreenScale((1f - liveTint * 0.12f).coerceIn(0.75f, 1.25f))
                     .setBlueScale((1f - liveWarmth * 0.16f + liveTint * 0.07f).coerceIn(0.75f, 1.25f))
                     .build(),
-                LiveDetailEffect(liveDenoise, liveSharpening, liveClarity, liveTexture, liveHighlights, liveShadows, hdrStrength)
+                LiveDetailEffect(liveDenoise, liveColorNoiseReduction, liveWhites, liveBlacks, liveSharpening, liveClarity, liveTexture, liveHighlights, liveShadows, hdrStrength)
             )
         } else emptyList()
         activeMedia3Effect?.setEffects(effects)
