@@ -1710,9 +1710,9 @@ private fun applyChromaNoiseReduction(
     val outputRow = IntArray(width)
     val amount = strength.coerceIn(0f, 1f)
 
-    // A 3x3 edge-aware bilateral pass reduces both luminance grain and chroma
-    // speckle. Unlike the previous fixed cross blur, every neighbour is weighted
-    // by its luminance similarity so strong edges are not averaged together.
+    // A 3x3 edge-aware bilateral pass treats luminance denoise and chroma-noise
+    // reduction as separate strengths. Neighbours are weighted by luma similarity
+    // so strong edges are not averaged together.
     val noiseSigma = 7f + amount * 20f
     val lumaBlend = amount * 0.75f
     val chromaBlend = colorNoiseReduction.coerceIn(0f, 1f) * 0.88f
@@ -1926,7 +1926,7 @@ private fun developDngToJpeg(
         // Row buffers keep peak memory low for this 12MP sensor image.
         applyChromaNoiseReduction(
             output, bitmap,
-            strength = denoise.coerceIn(0f, 1f).let { 0.35f + it * 0.45f },
+            strength = denoise.coerceIn(0f, 1f),
             sharpening = sharpening,
             clarity = clarity,
             texture = texture,
