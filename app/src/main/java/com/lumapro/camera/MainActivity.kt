@@ -1013,6 +1013,7 @@ private fun LumaCameraScreen() {
                                     }
                                     "50MP" -> {
                                         videoMode = false
+                                        timeLapseMode = false
                                         nightMode = false
                                         superResolutionMode = !superResolutionMode
                                         if (superResolutionMode) fullResolutionEnabled = false
@@ -1099,7 +1100,7 @@ private fun LumaCameraScreen() {
                                     context.contentResolver,
                                     MediaStore.Video.Media.EXTERNAL_CONTENT_URI
                                 ).setContentValues(values).build()
-                                if (!hasAudioPermission && !audioPermissionAsked) {
+                                if (!recordingAsTimeLapse && !hasAudioPermission && !audioPermissionAsked) {
                                     audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 } else runCatching {
                                     val recordingAsTimeLapse = timeLapseMode
@@ -3176,6 +3177,11 @@ private fun CameraPreview(
                             .sortedByDescending { it.width.toLong() * it.height.toLong() }
                         val rawSizes = map?.getOutputSizes(android.graphics.ImageFormat.RAW_SENSOR)?.toList().orEmpty()
                             .sortedByDescending { it.width.toLong() * it.height.toLong() }
+                        val depthSizes = if (android.os.Build.VERSION.SDK_INT >= 23) {
+                            runCatching { map?.getOutputSizes(android.graphics.ImageFormat.DEPTH16)?.toList().orEmpty() }
+                                .getOrDefault(emptyList())
+                                .sortedByDescending { it.width.toLong() * it.height.toLong() }
+                        } else emptyList()
                         fun formatSizes(sizes: List<android.util.Size>): String =
                             sizes.take(5).joinToString { size ->
                                 val mp = size.width.toLong() * size.height.toLong() / 1_000_000.0
@@ -3207,6 +3213,8 @@ private fun CameraPreview(
                             append("Sensor physical size: ${physicalSize?.let { String.format(Locale.US, "%.2f×%.2f mm", it.width, it.height) } ?: "Not reported"}\n")
                             append("JPEG streams: ${formatSizes(jpegSizes)}\n")
                             append("RAW_SENSOR streams: ${if (raw) formatSizes(rawSizes) else "RAW capability not advertised"}\n")
+                            append("DEPTH16 streams: ${formatSizes(depthSizes)}\n")
+                            append("Depth output capability: ${if (caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT)) "advertised" else "not advertised"}\n")
                             append("Physical camera IDs: $physicalIds\n")
                             append("Manual sensor: ${if (manual) "supported" else "not advertised"}\n")
                             append("Advertised MediaTek/Xiaomi request keys: ${advertisedVendorRequestKeys.joinToString().ifBlank { "None reported" }}\n")
@@ -3223,8 +3231,10 @@ private fun CameraPreview(
                         val manager = extensionsFuture.get()
                         val hdrAvailable = manager.isExtensionAvailable(selector, ExtensionMode.HDR)
                         val nightAvailable = manager.isExtensionAvailable(selector, ExtensionMode.NIGHT)
-                        "OEM HDR extension: ${if (hdrAvailable) "Available" else "Not available"}\\n" +
-                            "OEM Night extension: ${if (nightAvailable) "Available" else "Not available"}"
+                        val bokehAvailable = manager.isExtensionAvailable(selector, ExtensionMode.BOKEH)
+                        "OEM HDR extension: ${if (hdrAvailable) "Available" else "Not available"}\n" +
+                            "OEM Night extension: ${if (nightAvailable) "Available" else "Not available"}\n" +
+                            "OEM Bokeh/Portrait extension: ${if (bokehAvailable) "Available" else "Not available"}"
                     }.getOrElse { "OEM Camera Extensions: unavailable (${it.javaClass.simpleName})" }
                     onHardwareInfoChanged(hardwareReport + "\\n\\n" + extensionReport)
                 }, executor)
