@@ -398,6 +398,13 @@ private fun LumaCameraScreen() {
     var supportedWbModes by remember { mutableStateOf(listOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)) }
     var selectedWbMode by remember { mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO) }
 
+    LaunchedEffect(lensFacing) {
+        manualExposureEnabled = false
+        manualFocusEnabled = false
+        selectedWbMode = CaptureRequest.CONTROL_AWB_MODE_AUTO
+        focusDistance = 0f
+    }
+
     var cameraModeRestored by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (preserveSettings) {
@@ -784,6 +791,12 @@ private fun LumaCameraScreen() {
                 jpegQuality = jpegQuality,
                 antiBanding = antiBanding,
                 autoFrameRate = autoFrameRate,
+                manualExposureEnabled = manualExposureEnabled,
+                manualIso = isoValue,
+                manualShutterNs = shutterValueNs,
+                manualFocusEnabled = manualFocusEnabled,
+                manualFocusDistance = focusDistance,
+                selectedWbMode = selectedWbMode,
                 videoEncoder = videoEncoder,
                 maximizeQuality = maximizeQuality,
                 rawCaptureEnabled = rawCaptureEnabled,
@@ -801,9 +814,7 @@ private fun LumaCameraScreen() {
                     camera = readyCamera
                     imageCapture = readyCapture
                     videoCapture = readyVideoCapture
-                    manualExposureEnabled = false
                     manualSensorSupported = false
-                    manualFocusEnabled = false
                     manualFocusSupported = false
                     if (readyCamera != null) {
                         flashAvailable = readyCamera.cameraInfo.hasFlashUnit()
@@ -813,9 +824,6 @@ private fun LumaCameraScreen() {
                         exposureMin = range.lower
                         exposureMax = range.upper
                         exposureIndex = 0.coerceIn(range.lower, range.upper)
-                        // Start each camera session from neutral stock-style automatic controls.
-                        // This explicitly clears any stale manual WB/AE locks or exposure bias.
-                        setStockAutoCameraDefaults(readyCamera, range.lower, range.upper)
                         zoomRatio = 1f
                         val zoomState = readyCamera.cameraInfo.zoomState.value
                         minZoomRatio = zoomState?.minZoomRatio ?: 1f
@@ -827,7 +835,7 @@ private fun LumaCameraScreen() {
                             ) ?: 0f
                             focusDistanceMax = minFocus
                             manualFocusSupported = minFocus > 0f
-                            focusDistance = 0f
+                            if (!manualFocusEnabled) focusDistance = 0f
                             val afModes = info.getCameraCharacteristic(
                                 CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES
                             )
@@ -841,7 +849,6 @@ private fun LumaCameraScreen() {
                             if (!supportedWbModes.contains(CaptureRequest.CONTROL_AWB_MODE_AUTO)) {
                                 supportedWbModes = listOf(CaptureRequest.CONTROL_AWB_MODE_AUTO) + supportedWbModes
                             }
-                            selectedWbMode = CaptureRequest.CONTROL_AWB_MODE_AUTO
                             val capabilities = info.getCameraCharacteristic(
                                 CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES
                             )
@@ -857,14 +864,27 @@ private fun LumaCameraScreen() {
                             if (isoRange != null && shutterRange != null && manualSensorSupported) {
                                 isoMin = isoRange.lower
                                 isoMax = isoRange.upper
-                                isoValue = 200.coerceIn(isoMin, isoMax)
+                                if (!manualExposureEnabled) {
+                                    isoValue = 200.coerceIn(isoMin, isoMax)
+                                    shutterValueNs = 8_333_333L.coerceIn(shutterRange.lower, shutterRange.upper)
+                                }
                                 shutterMinNs = shutterRange.lower
                                 shutterMaxNs = shutterRange.upper
-                                shutterValueNs = 8_333_333L.coerceIn(shutterMinNs, shutterMaxNs)
                             } else {
                                 manualSensorSupported = false
                             }
                         }.onFailure { manualSensorSupported = false }
+                        if (manualExposureEnabled && manualSensorSupported) {
+                            setManualExposure(readyCamera, true, isoValue, shutterValueNs)
+                        } else {
+                            setStockAutoCameraDefaults(readyCamera, range.lower, range.upper)
+                        }
+                        if (manualFocusEnabled && manualFocusSupported) {
+                            setManualFocus(readyCamera, focusDistance)
+                        } else {
+                            setAutoFocus(readyCamera)
+                        }
+                        setWhiteBalance(readyCamera, selectedWbMode)
                     }
                 },
                 onRawCapabilityChanged = { supported ->
@@ -1522,7 +1542,8 @@ private fun LumaCameraScreen() {
                             if (manualExposureEnabled) setManualExposure(camera, true, isoValue, shutterValueNs)
                         },
                         valueRange = safeIsoMin.toFloat()..safeIsoMax.toFloat(),
-                        enabled = manualSensorSupported && manualExposureEnabled
+                        enabled = manualSensorSupported && manualExposureEnabled,
+                        onValueChangeFinished = { cameraRestartToken++ }
                     )
                     Text("Shutter $shutterLabel", color = Color.White, style = MaterialTheme.typography.labelMedium)
                     Slider(
@@ -1532,7 +1553,8 @@ private fun LumaCameraScreen() {
                             if (manualExposureEnabled) setManualExposure(camera, true, isoValue, shutterValueNs)
                         },
                         valueRange = 0f..1f,
-                        enabled = manualSensorSupported && manualExposureEnabled
+                        enabled = manualSensorSupported && manualExposureEnabled,
+                        onValueChangeFinished = { cameraRestartToken++ }
                     )
 
                     Divider(color = Color(0xFF3A3A3A))
@@ -1561,7 +1583,8 @@ private fun LumaCameraScreen() {
                             if (manualFocusEnabled) setManualFocus(camera, focusDistance)
                         },
                         valueRange = 0f..focusDistanceMax.coerceAtLeast(0.01f),
-                        enabled = manualFocusSupported && manualFocusEnabled
+                        enabled = manualFocusSupported && manualFocusEnabled,
+                        onValueChangeFinished = { cameraRestartToken++ }
                     )
 
                     Divider(color = Color(0xFF3A3A3A))
@@ -1576,6 +1599,7 @@ private fun LumaCameraScreen() {
                             ) {
                                 selectedWbMode = mode
                                 setWhiteBalance(camera, mode)
+                                cameraRestartToken++
                             }
                         }
                     }
@@ -3392,6 +3416,12 @@ private fun CameraPreview(
     jpegQuality: Int,
     antiBanding: String,
     autoFrameRate: Boolean,
+    manualExposureEnabled: Boolean,
+    manualIso: Int,
+    manualShutterNs: Long,
+    manualFocusEnabled: Boolean,
+    manualFocusDistance: Float,
+    selectedWbMode: Int,
     videoEncoder: String,
     maximizeQuality: Boolean,
     rawCaptureEnabled: Boolean,
@@ -3527,7 +3557,7 @@ private fun CameraPreview(
         factory = { previewView }
     )
 
-    DisposableEffect(previewView, lifecycleOwner, lensFacing, videoMode, nightMode, nightCameraSelector, portraitMode, bokehCameraSelector, hdrRequested, hdrCameraSelector, cameraRestartToken, jpegQuality, antiBanding, autoFrameRate, videoEncoder, maximizeQuality, rawCaptureEnabled, aspectRatioWide, fullResolutionEnabled, analysisEnabled) {
+    DisposableEffect(previewView, lifecycleOwner, lensFacing, videoMode, nightMode, nightCameraSelector, portraitMode, bokehCameraSelector, hdrRequested, hdrCameraSelector, cameraRestartToken, jpegQuality, antiBanding, autoFrameRate, manualExposureEnabled, manualFocusEnabled, selectedWbMode, videoEncoder, maximizeQuality, rawCaptureEnabled, aspectRatioWide, fullResolutionEnabled, analysisEnabled) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         val executor = ContextCompat.getMainExecutor(context)
         val analysisExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -3701,12 +3731,28 @@ private fun CameraPreview(
                 val stillCaptureInterop = Camera2Interop.Extender(captureBuilder)
                 stillCaptureInterop.setCaptureRequestOption(
                     CaptureRequest.CONTROL_AE_MODE,
-                    CaptureRequest.CONTROL_AE_MODE_ON
+                    if (manualExposureEnabled) CaptureRequest.CONTROL_AE_MODE_OFF
+                    else CaptureRequest.CONTROL_AE_MODE_ON
                 )
+                if (manualExposureEnabled) {
+                    stillCaptureInterop.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, manualIso)
+                    stillCaptureInterop.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, manualShutterNs)
+                }
                 stillCaptureInterop.setCaptureRequestOption(
                     CaptureRequest.CONTROL_AWB_MODE,
-                    CaptureRequest.CONTROL_AWB_MODE_AUTO
+                    selectedWbMode
                 )
+                stillCaptureInterop.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AF_MODE,
+                    if (manualFocusEnabled) CaptureRequest.CONTROL_AF_MODE_OFF
+                    else CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                )
+                if (manualFocusEnabled) {
+                    stillCaptureInterop.setCaptureRequestOption(
+                        CaptureRequest.LENS_FOCUS_DISTANCE,
+                        manualFocusDistance
+                    )
+                }
                 stillCaptureInterop.setCaptureRequestOption(
                     CaptureRequest.CONTROL_AE_LOCK,
                     false
