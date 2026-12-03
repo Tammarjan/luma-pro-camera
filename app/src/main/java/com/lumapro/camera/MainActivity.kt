@@ -1526,7 +1526,7 @@ private fun LumaCameraScreen() {
                         manualFocusEnabled = false
                         focusDistance = 0f
                         selectedWbMode = CaptureRequest.CONTROL_AWB_MODE_AUTO
-                        setStockAutoCameraDefaults(camera, exposureMin, exposureMax)
+                        camera?.let { setStockAutoCameraDefaults(it, exposureMin, exposureMax) }
                         setAutoFocus(camera)
                         setWhiteBalance(camera, CaptureRequest.CONTROL_AWB_MODE_AUTO)
                         imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
