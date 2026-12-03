@@ -1375,7 +1375,6 @@ private fun LumaCameraScreen() {
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = stockBottomHeight - 180.dp)
                 )
             }
-        }
 
         if (showQuickControls) {
             Box(modifier = Modifier.fillMaxSize()) {
