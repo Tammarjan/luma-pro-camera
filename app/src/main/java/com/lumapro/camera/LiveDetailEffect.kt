@@ -15,6 +15,9 @@ import java.io.IOException
 @UnstableApi
 class LiveDetailEffect(
     private val denoise: Float,
+    private val colorNoiseReduction: Float = 0f,
+    private val whites: Float = 0f,
+    private val blacks: Float = 0f,
     private val sharpening: Float,
     private val clarity: Float,
     private val texture: Float,
@@ -23,11 +26,12 @@ class LiveDetailEffect(
     private val hdrStrength: Float = 0f
 ) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
-        return LiveDetailShaderProgram(context, useHdr, denoise, sharpening, clarity, texture, highlights, shadows, hdrStrength)
+        return LiveDetailShaderProgram(context, useHdr, denoise, colorNoiseReduction, whites, blacks, sharpening, clarity, texture, highlights, shadows, hdrStrength)
     }
 
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean {
-        return denoise <= 0f && sharpening <= 0f && clarity <= 0f && texture <= 0f &&
+        return denoise <= 0f && colorNoiseReduction <= 0f && whites == 0f && blacks == 0f &&
+            sharpening <= 0f && clarity <= 0f && texture <= 0f &&
             highlights <= 0f && shadows <= 0f && hdrStrength <= 0f
     }
 }
@@ -37,6 +41,9 @@ private class LiveDetailShaderProgram(
     context: Context,
     useHdr: Boolean,
     denoise: Float,
+    colorNoiseReduction: Float,
+    whites: Float,
+    blacks: Float,
     sharpening: Float,
     clarity: Float,
     texture: Float,
@@ -61,6 +68,9 @@ private class LiveDetailShaderProgram(
         glProgram.setFloatsUniform("uTransformationMatrix", identity)
         glProgram.setFloatsUniform("uTexTransformationMatrix", identity)
         glProgram.setFloatUniform("uDenoise", denoise.coerceIn(0f, 1f))
+        glProgram.setFloatUniform("uColorDenoise", colorNoiseReduction.coerceIn(0f, 1f))
+        glProgram.setFloatUniform("uWhites", whites.coerceIn(-1f, 1f))
+        glProgram.setFloatUniform("uBlacks", blacks.coerceIn(-1f, 1f))
         glProgram.setFloatUniform("uSharpen", sharpening.coerceIn(0f, 1f))
         glProgram.setFloatUniform("uClarity", clarity.coerceIn(0f, 1f))
         glProgram.setFloatUniform("uTexture", texture.coerceIn(0f, 1f))
