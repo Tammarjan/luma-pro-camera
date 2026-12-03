@@ -14,8 +14,8 @@ Hardware capabilities vary by handset and firmware. RAW, manual sensor controls,
 
 ## Main camera UI
 
-- Compact stock-style viewfinder with top Flash and expandable quick controls.
-- Expanded two-row quick toolbar for Flash, HDR, Grid, Tune, Settings, aspect ratio, timer, Photo/Video and Gallery.
+- Compact stock-style viewfinder with top Flash, center expand handle and HDR/HDR+ control.
+- Expanded quick toolbar for Flash, HDR/HDR+, Grid, Tune, Settings, aspect ratio, timer, Photo/Video and Gallery.
 - Lower 1× / 2× zoom shortcuts where supported; 50MP mode stays at 1×.
 - Horizontal Time-lapse, Video, Photo, Portrait, Night and 50MP mode rail.
 - Gallery thumbnail, shutter and rear/front switch.
@@ -65,7 +65,7 @@ The controls affect the live preview and saved JPEG / RAW-development paths. Pre
 - A listed 8160×6144 stream does not by itself reproduce Xiaomi's proprietary multi-frame 50MP processing.
 - The ten-control preview uses GPU processing while saved JPEG processing uses CPU bitmaps; color and detail may differ until checked with real handset photos.
 - Portrait, Time-lapse, 50MP, HDR and Night capture output, EXIF, memory use and thermals all require on-device testing.
-- This branch has been compiled by GitHub Actions, but no current APK has yet been installed and function-tested on the Redmi 13C. A successful CI build is not proof of runtime compatibility.
+- The `stock-ui-quality-parity` branch has passed GitHub Actions debug builds, but no current APK has yet been installed and function-tested on the Redmi 13C. A successful CI build is not proof of runtime compatibility.
 - Debug APKs are for testing, not Play Store release builds. GitHub-hosted debug signing may differ between workflow runs; an update may require removing an earlier test APK first. Do not uninstall without backing up any app data you need.
 
 ## Build locally
