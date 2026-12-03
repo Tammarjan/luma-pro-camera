@@ -325,7 +325,7 @@ private fun LumaCameraScreen() {
     var isCapturing by remember { mutableStateOf(false) }
     var showCaptureFlash by remember { mutableStateOf(false) }
     var captureTimerSeconds by remember { mutableIntStateOf(0) }
-    var jpegQuality by remember { mutableIntStateOf(when (pictureQuality) { "Low" -> 80; "Standard" -> 90; else -> 100 }) }
+    var jpegQuality by remember { mutableIntStateOf(when (pictureQuality) { "Low" -> 80; "Standard" -> 90; "High" -> 95; "Super" -> 100; else -> 95 }) }
     var maximizeQuality by remember { mutableStateOf(true) }
     var aspectRatioWide by remember { mutableStateOf(false) }
     var fullResolutionEnabled by remember { mutableStateOf(false) }
@@ -390,6 +390,33 @@ private fun LumaCameraScreen() {
     var manualFocusEnabled by remember { mutableStateOf(false) }
     var supportedWbModes by remember { mutableStateOf(listOf(CaptureRequest.CONTROL_AWB_MODE_AUTO)) }
     var selectedWbMode by remember { mutableIntStateOf(CaptureRequest.CONTROL_AWB_MODE_AUTO) }
+
+    var cameraModeRestored by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (preserveSettings) {
+            when (miuiPrefs.getString("last_camera_mode", "Photo")) {
+                "Video" -> { videoMode = true; nightMode = false; superResolutionMode = false }
+                "Night" -> { videoMode = false; nightMode = true; superResolutionMode = false }
+                "50MP" -> { videoMode = false; nightMode = false; superResolutionMode = true }
+                else -> { videoMode = false; nightMode = false; superResolutionMode = false }
+            }
+        }
+        cameraModeRestored = true
+    }
+    LaunchedEffect(cameraModeRestored, preserveSettings, videoMode, nightMode, superResolutionMode) {
+        if (!cameraModeRestored) return@LaunchedEffect
+        if (preserveSettings) {
+            val currentMode = when {
+                videoMode -> "Video"
+                nightMode -> "Night"
+                superResolutionMode -> "50MP"
+                else -> "Photo"
+            }
+            miuiPrefs.edit().putString("last_camera_mode", currentMode).apply()
+        } else {
+            miuiPrefs.edit().remove("last_camera_mode").apply()
+        }
+    }
 
     LaunchedEffect(superResolutionMode, stockModeRailScroll.maxValue) {
         if (superResolutionMode) stockModeRailScroll.scrollTo(stockModeRailScroll.maxValue)
@@ -522,7 +549,8 @@ private fun LumaCameraScreen() {
                     delay(1000)
                     timerCountdown -= 1
                 }
-                captureRedmi13C50Mp(context, flashEnabled) { result ->
+                val captureLocation = if (saveLocationInfo) getLastKnownCameraLocation(context) else null
+                captureRedmi13C50Mp(context, flashEnabled, captureLocation) { result ->
                     isCapturing = false
                     cameraRestartToken++
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -573,7 +601,8 @@ private fun LumaCameraScreen() {
                         denoise = liveDenoise, colorNoiseReduction = liveColorNoiseReduction,
                         sharpening = liveSharpening, clarity = liveClarity, texture = liveTexture,
                         highlights = liveHighlights, shadows = liveShadows,
-                        whites = liveWhites, blacks = liveBlacks, hdrStrength = hdrStrength
+                        whites = liveWhites, blacks = liveBlacks, hdrStrength = hdrStrength,
+                        jpegQuality = jpegQuality
                     ),
                     complete
                 )
@@ -894,58 +923,37 @@ private fun LumaCameraScreen() {
                         modifier = Modifier.size(42.dp).clickable {
                             flashEnabled = !flashEnabled
                             imageCapture?.flashMode =
-                                if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
-                        },
-                        color = Color.Transparent,
-                        shape = CircleShape
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                if (flashEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
-                                contentDescription = if (flashEnabled) "Flash on" else "Flash off",
-                                tint = Color.White,
-                                modifier = Modifier.size(23.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Surface(
-                        modifier = Modifier.size(width = 38.dp, height = 27.dp)
-                            .clickable { showQuickControls = true },
-                        color = Color(0xFF292929),
-                        shape = RoundedCornerShape(18.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text("⌄", color = Color.White, fontSize = 25.sp, lineHeight = 25.sp)
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Spacer(Modifier.width(42.dp))
-                }
-            }
-
-            Surface(
+                                if (flas            Row(
                 modifier = Modifier.align(Alignment.TopCenter)
-                    .offset(y = stockTopHeight + stockPreviewHeight - 49.dp)
-                    .size(34.dp)
-                    .clickable {
-                        val target = 1f.coerceIn(minZoomRatio, maxZoomRatio)
-                        camera?.cameraControl?.setZoomRatio(target)
-                        zoomRatio = target
-                    },
-                color = Color(0x44000000),
-                shape = CircleShape,
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.48f))
+                    .offset(y = stockTopHeight + stockPreviewHeight - 49.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        if (kotlin.math.abs(zoomRatio - 1f) < 0.08f) "1X"
-                        else String.format(Locale.US, "%.1fX", zoomRatio),
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                    )
-                }
+                listOf(1f, 2f).filter { it == 1f || (!superResolutionMode && maxZoomRatio >= 1.95f) }
+                    .forEach { preset ->
+                        val selected = kotlin.math.abs(zoomRatio - preset) < 0.14f
+                        Surface(
+                            modifier = Modifier.size(42.dp).clickable {
+                                val target = preset.coerceIn(minZoomRatio, maxZoomRatio)
+                                camera?.cameraControl?.setZoomRatio(target)
+                                zoomRatio = target
+                            },
+                            color = if (selected) Color(0xFFFFD54F) else Color(0x44000000),
+                            shape = CircleShape,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp, if (selected) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.48f)
+                            )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    "${preset.toInt()}X",
+                                    color = if (selected) Color.Black else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
             }
             Surface(
                 modifier = Modifier.align(Alignment.TopEnd)
@@ -1140,6 +1148,23 @@ private fun LumaCameraScreen() {
                             },
                             style = MaterialTheme.typography.headlineMedium
                         )
+                    }
+                    Surface(
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                            .padding(end = 24.dp)
+                            .size(48.dp)
+                            .clickable(enabled = !isRecordingVideo) {
+                                if (!isRecordingVideo) {
+                                    lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
+                                        CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                                }
+                            },
+                        color = Color(0xFF222222),
+                        shape = CircleShape
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("↻", color = Color.White, fontSize = 25.sp)
+                        }
                     }
                 }
 
@@ -1394,7 +1419,7 @@ private fun LumaCameraScreen() {
                         antiBanding = "50 Hz"
                         pictureQuality = "High"
                         videoEncoder = "H.264 High compatibility"
-                        jpegQuality = 100
+                        jpegQuality = 95
                         flashEnabled = false
                         gridEnabled = false
                         liveBrightness = 0f
@@ -1424,7 +1449,7 @@ private fun LumaCameraScreen() {
             val key = settingsChooser
             val options = when (key) {
                 "smart" -> listOf("On", "Off")
-                "quality" -> listOf("Low", "Standard", "High")
+                "quality" -> listOf("Low", "Standard", "High", "Super")
                 "encoder" -> listOf("H.264 High compatibility", "H.265 High performance")
                 "volume" -> listOf("Shutter", "Timer (2s)", "Zoom", "Volume")
                 "preserve" -> listOf("On", "Off")
@@ -1450,7 +1475,7 @@ private fun LumaCameraScreen() {
                                 "smart" -> { smartSuggestionsEnabled = option == "On"; miuiPrefs.edit().putBoolean("smart_suggestions", smartSuggestionsEnabled).apply() }
                                 "quality" -> {
                                     pictureQuality = option
-                                    jpegQuality = when (option) { "Low" -> 80; "Standard" -> 90; else -> 100 }
+                                    jpegQuality = when (option) { "Low" -> 80; "Standard" -> 90; "High" -> 95; else -> 100 }
                                     miuiPrefs.edit().putString("picture_quality", option).apply()
                                 }
                                 "encoder" -> { videoEncoder = option; miuiPrefs.edit().putString("video_encoder", option).apply() }
@@ -2144,7 +2169,7 @@ private fun developDngToJpeg(
             ?: error("Could not create output JPEG")
         try {
             context.contentResolver.openOutputStream(outputUri, "w")?.use { stream ->
-                check(orientedBitmap.compress(Bitmap.CompressFormat.JPEG, 96, stream)) { "JPEG encoding failed" }
+                check(orientedBitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(70, 100), stream)) { "JPEG encoding failed" }
                 stream.flush()
             } ?: error("Could not write output JPEG")
         } catch (error: Exception) {
@@ -2333,7 +2358,8 @@ private data class PhotoProcessingSettings(
     val warmth: Float, val tint: Float, val denoise: Float,
     val colorNoiseReduction: Float, val sharpening: Float, val clarity: Float,
     val texture: Float, val highlights: Float, val shadows: Float,
-    val whites: Float, val blacks: Float, val hdrStrength: Float
+    val whites: Float, val blacks: Float, val hdrStrength: Float,
+    val jpegQuality: Int
 ) {
     val hasAdjustments: Boolean
         get() = listOf(brightness, contrast, saturation, warmth, tint, denoise, colorNoiseReduction,
@@ -2348,6 +2374,33 @@ private fun processCapturedJpeg(
     location: Location?,
     reverseHorizontal: Boolean
 ) {
+    val preservedExifAttributes = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val originalExif = ExifInterface(input)
+            listOf(
+                ExifInterface.TAG_DATETIME,
+                ExifInterface.TAG_DATETIME_ORIGINAL,
+                ExifInterface.TAG_MAKE,
+                ExifInterface.TAG_MODEL,
+                ExifInterface.TAG_EXPOSURE_TIME,
+                ExifInterface.TAG_F_NUMBER,
+                ExifInterface.TAG_ISO_SPEED_RATINGS,
+                ExifInterface.TAG_FLASH,
+                ExifInterface.TAG_FOCAL_LENGTH,
+                ExifInterface.TAG_WHITE_BALANCE,
+                ExifInterface.TAG_EXPOSURE_PROGRAM,
+                ExifInterface.TAG_METERING_MODE,
+                ExifInterface.TAG_GPS_LATITUDE,
+                ExifInterface.TAG_GPS_LATITUDE_REF,
+                ExifInterface.TAG_GPS_LONGITUDE,
+                ExifInterface.TAG_GPS_LONGITUDE_REF,
+                ExifInterface.TAG_GPS_ALTITUDE,
+                ExifInterface.TAG_GPS_ALTITUDE_REF,
+                ExifInterface.TAG_GPS_DATESTAMP,
+                ExifInterface.TAG_GPS_TIMESTAMP
+            ).mapNotNull { tag -> originalExif.getAttribute(tag)?.let { tag to it } }.toMap()
+        }.orEmpty()
+    }.getOrDefault(emptyMap())
     val orientation = runCatching {
         context.contentResolver.openInputStream(uri)?.use { input ->
             ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
@@ -2401,7 +2454,7 @@ private fun processCapturedJpeg(
             blacks = settings.blacks,
             hdrStrength = settings.hdrStrength
         )
-        val outputBitmap = processed ?: source
+        val outputBitmap = source
 
         val rotation = when (orientation) {
             ExifInterface.ORIENTATION_ROTATE_90 -> 90f
@@ -2415,7 +2468,7 @@ private fun processCapturedJpeg(
         } else outputBitmap
 
         temp.outputStream().buffered().use { output ->
-            check(rotated!!.compress(Bitmap.CompressFormat.JPEG, 96, output)) { "JPEG encoding failed" }
+            check(rotated!!.compress(Bitmap.CompressFormat.JPEG, settings.jpegQuality.coerceIn(70, 100), output)) { "JPEG encoding failed" }
             output.flush()
         }
         context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
@@ -2425,6 +2478,17 @@ private fun processCapturedJpeg(
         // Re-attach metadata after pixel processing rewrites the JPEG container.
         context.contentResolver.openFileDescriptor(uri, "rw")?.use { descriptor ->
             val outputExif = ExifInterface(descriptor.fileDescriptor)
+            preservedExifAttributes.forEach { (tag, value) ->
+                if (tag != ExifInterface.TAG_GPS_LATITUDE &&
+                    tag != ExifInterface.TAG_GPS_LATITUDE_REF &&
+                    tag != ExifInterface.TAG_GPS_LONGITUDE &&
+                    tag != ExifInterface.TAG_GPS_LONGITUDE_REF &&
+                    tag != ExifInterface.TAG_GPS_ALTITUDE &&
+                    tag != ExifInterface.TAG_GPS_ALTITUDE_REF
+                ) {
+                    outputExif.setAttribute(tag, value)
+                }
+            }
             if (location != null) outputExif.setLatLong(location.latitude, location.longitude)
             outputExif.setAttribute(
                 ExifInterface.TAG_ORIENTATION,
@@ -2517,7 +2581,8 @@ private fun capturePhoto(
                                         colorNoiseReduction = processing.colorNoiseReduction,
                                         whites = processing.whites,
                                         blacks = processing.blacks,
-                                        hdrStrength = processing.hdrStrength
+                                        hdrStrength = processing.hdrStrength,
+                                        jpegQuality = processing.jpegQuality
                                     )
                                 }.onFailure {
                                     android.util.Log.e("LumaProCamera", "LibRaw development failed; using camera JPEG fallback", it)
@@ -2570,6 +2635,7 @@ private fun capturePhoto(
 private fun captureRedmi13C50Mp(
     context: Context,
     flashEnabled: Boolean,
+    location: Location?,
     onComplete: (Result<Uri>) -> Unit
 ) {
     val mainExecutor = ContextCompat.getMainExecutor(context)
@@ -2703,6 +2769,13 @@ private fun captureRedmi13C50Mp(
                             stream.write(jpeg)
                             stream.flush()
                         } ?: error("Could not write the 50MP JPEG")
+                        if (location != null) {
+                            context.contentResolver.openFileDescriptor(inserted!!, "rw")?.use { descriptor ->
+                                val exif = ExifInterface(descriptor.fileDescriptor)
+                                exif.setLatLong(location.latitude, location.longitude)
+                                exif.saveAttributes()
+                            } ?: error("Could not write 50MP GPS metadata")
+                        }
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                             val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
                             context.contentResolver.update(inserted!!, ready, null, null)
@@ -2957,6 +3030,18 @@ private fun CameraPreview(
                                 String.format(Locale.US, "%.1fMP (%dx%d)", mp, size.width, size.height)
                             }.ifBlank { "Not exposed" }
                         val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
+                        val advertisedVendorRequestKeys = chars.availableCaptureRequestKeys
+                            .map { it.name }
+                            .filter { it.startsWith("com.mediatek.", ignoreCase = true) ||
+                                it.startsWith("com.xiaomi.", ignoreCase = true) }
+                            .distinct()
+                            .sorted()
+                        val advertisedVendorCharacteristics = chars.keys
+                            .map { it.name }
+                            .filter { it.startsWith("com.mediatek.", ignoreCase = true) ||
+                                it.startsWith("com.xiaomi.", ignoreCase = true) }
+                            .distinct()
+                            .sorted()
                         val raw = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)
                         val manual = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
                         val physicalIds = if (android.os.Build.VERSION.SDK_INT >= 28 &&
@@ -2971,7 +3056,9 @@ private fun CameraPreview(
                             append("JPEG streams: ${formatSizes(jpegSizes)}\n")
                             append("RAW_SENSOR streams: ${if (raw) formatSizes(rawSizes) else "RAW capability not advertised"}\n")
                             append("Physical camera IDs: $physicalIds\n")
-                            append("Manual sensor: ${if (manual) "supported" else "not advertised"}")
+                            append("Manual sensor: ${if (manual) "supported" else "not advertised"}\n")
+                            append("Advertised MediaTek/Xiaomi request keys: ${advertisedVendorRequestKeys.joinToString().ifBlank { "None reported" }}\n")
+                            append("Advertised MediaTek/Xiaomi characteristic keys: ${advertisedVendorCharacteristics.joinToString().ifBlank { "None reported" }}")
                         }
                     }.joinToString("\n\n").ifBlank { "No rear Camera2 IDs exposed by Android." }
                 }.getOrElse { "Could not read camera characteristics: ${it.javaClass.simpleName}" }
