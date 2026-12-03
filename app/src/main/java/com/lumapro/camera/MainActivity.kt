@@ -1109,7 +1109,10 @@ private fun LumaCameraScreen() {
                 modifier = Modifier.align(Alignment.TopEnd)
                     .offset(x = (-25).dp, y = stockTopHeight + stockPreviewHeight - 49.dp)
                     .size(34.dp)
-                    .clickable { showAdjustments = true },
+                    .clickable {
+                        showAdjustments = false
+                        focusedAdjustment = focusedAdjustment ?: "brightness"
+                    },
                 color = Color(0x44000000),
                 shape = CircleShape,
                 border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.48f))
@@ -1377,7 +1380,13 @@ private fun LumaCameraScreen() {
             }
 
         if (showQuickControls) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            // Keep the expanded quick-controls scrim confined to the top toolbar area;
+            // it must never cover the mode rail, gallery thumbnail, or shutter button.
+            Box(
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(stockTopHeight + 125.dp)
+            ) {
                 Box(
                     modifier = Modifier.fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.12f))
@@ -1416,9 +1425,10 @@ private fun LumaCameraScreen() {
                         QuickCameraChip(if (gridEnabled) "GRID ON" else "GRID", true, gridEnabled) {
                             gridEnabled = !gridEnabled
                         }
-                        QuickCameraChip("TUNE", true, showAdjustments) {
+                        QuickCameraChip("TUNE", true, focusedAdjustment != null || showAdjustments) {
                             showQuickControls = false
-                            showAdjustments = true
+                            showAdjustments = false
+                            focusedAdjustment = focusedAdjustment ?: "brightness"
                         }
                         QuickCameraChip("SETTINGS", !isRecordingVideo) {
                             showQuickControls = false
