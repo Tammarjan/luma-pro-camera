@@ -3258,7 +3258,7 @@ private fun CameraPreview(
                             }.onFailure { error ->
                                 android.util.Log.w(
                                     "LumaProCamera",
-                                    "OEM ${requestedMode.name} extension query failed",
+                                    "OEM extension query failed: $requestedMode",
                                     error
                                 )
                                 bokehCameraSelector = null
