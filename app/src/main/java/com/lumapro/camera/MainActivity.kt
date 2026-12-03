@@ -863,10 +863,11 @@ private fun LumaCameraScreen() {
                         flashEnabled = !flashEnabled
                         imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
                     }
-                    QuickCameraChip(when (hdrMode) { 0 -> "HDR OFF"; 1 -> "HDR"; else -> "HDR+" }, true, hdrMode != 0) {
-                        hdrMode = (hdrMode + 1) % 3
+                    QuickCameraChip(if (hdrMode == 0) "HDR OFF" else "HDR ON", true, hdrMode != 0) {
+                        hdrMode = if (hdrMode == 0) 1 else 0
                     }
                     QuickCameraChip(if (gridEnabled) "GRID ON" else "GRID", true, gridEnabled) { gridEnabled = !gridEnabled }
+                    QuickCameraChip("TUNE", true, showAdjustments) { showAdjustments = true }
                     QuickCameraChip("SETTINGS", true) { showSettings = true }
                 }
                 Row(
@@ -1084,6 +1085,38 @@ private fun LumaCameraScreen() {
                         ) {
                             Text(item, color = Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp))
                         }
+                    }
+                }
+            }
+        }
+        if (showAdjustments) {
+            Dialog(onDismissRequest = { showAdjustments = false }) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 700.dp)
+                        .background(Color(0xFF171717), RoundedCornerShape(22.dp))
+                        .padding(18.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("IMAGE CONTROLS", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                        QuickCameraChip("DONE", true) { showAdjustments = false }
+                    }
+                    Text("Adjustments affect the viewfinder and saved photo", color = Color(0xFFB8BEC8), style = MaterialTheme.typography.bodySmall)
+                    LumaControlSlider("Brightness", liveBrightness, -1f..1f, true) { liveBrightness = it }
+                    LumaControlSlider("Contrast", liveContrast, -1f..1f, true) { liveContrast = it }
+                    LumaControlSlider("Saturation", liveSaturation, -1f..1f, true) { liveSaturation = it }
+                    LumaControlSlider("Denoise", liveDenoise, 0f..1f) { liveDenoise = it }
+                    LumaControlSlider("Color Noise Reduction", liveColorNoiseReduction, 0f..1f) { liveColorNoiseReduction = it }
+                    LumaControlSlider("Clarity", liveClarity, 0f..1f) { liveClarity = it }
+                    LumaControlSlider("Texture", liveTexture, 0f..1f) { liveTexture = it }
+                    LumaControlSlider("Whites", liveWhites, -1f..1f, true) { liveWhites = it }
+                    LumaControlSlider("Blacks", liveBlacks, -1f..1f, true) { liveBlacks = it }
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("HDR", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            Text("Single-frame tone mapping", color = Color(0xFFB8BEC8), style = MaterialTheme.typography.labelSmall)
+                        }
+                        QuickCameraChip(if (hdrMode == 0) "OFF" else "ON", true, hdrMode != 0) { hdrMode = if (hdrMode == 0) 1 else 0 }
                     }
                 }
             }
@@ -1382,6 +1415,27 @@ private fun LumaCameraScreen() {
 }
 
 
+
+@Composable
+private fun LumaControlSlider(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    signed: Boolean = false,
+    onValueChange: (Float) -> Unit
+) {
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                if (signed) String.format(Locale.US, "%+.0f%%", value * 100f) else "${(value * 100f).roundToInt()}%",
+                color = Color(0xFFFFD54F), style = MaterialTheme.typography.labelLarge
+            )
+        }
+        Slider(value = value, onValueChange = onValueChange, valueRange = valueRange,
+            colors = SliderDefaults.colors(thumbColor = Color(0xFFFFD54F), activeTrackColor = Color(0xFFFFD54F), inactiveTrackColor = Color(0xFF555D68)))
+    }
+}
 
 @Composable
 private fun AdjustmentSettingRow(
