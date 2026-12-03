@@ -2593,8 +2593,8 @@ private fun processCapturedJpeg(
             blacks = settings.blacks,
             hdrStrength = settings.hdrStrength
         )
-        // Save the processed pixels. Selecting source here silently discarded every adjustment.
-        val outputBitmap = processed ?: source
+        // The denoiser reads the color-adjusted bitmap and writes its final pixels into source.
+        val outputBitmap = source
 
         val rotation = when (orientation) {
             ExifInterface.ORIENTATION_ROTATE_90 -> 90f
