@@ -39,7 +39,7 @@ The `TUNE` panel exposes exactly these ten user-facing controls:
 9. Blacks
 10. HDR On/Off
 
-The controls affect the live preview and saved JPEG / RAW-development paths. Preview uses GPU effects while saved stills use a separate CPU bitmap pipeline, so preview-to-photo equivalence still needs to be checked on the Redmi 13C itself. HDR currently means single-frame local tone mapping; it is not a multi-exposure HDR merge and cannot restore clipped sensor detail.
+The controls affect the live preview and saved JPEG / RAW-development paths. Preview uses GPU effects while saved stills use a separate CPU bitmap pipeline, so preview-to-photo equivalence still needs to be checked on the Redmi 13C itself. When the rear camera advertises CameraX OEM HDR, the HDR toggle uses that extension and disables the extra local HDR tone map to avoid stacking two HDR effects. If the extension is unavailable, Luma falls back to single-frame local tone mapping; that fallback is not a multi-exposure merge and cannot restore clipped sensor detail.
 
 ## Capture and processing currently implemented
 
@@ -53,14 +53,15 @@ The controls affect the live preview and saved JPEG / RAW-development paths. Pre
 - Video capture with device-selected quality fallback and H.264 / H.265 selection where available.
 - Time-lapse recording: captures a silent video and creates an 8× accelerated MP4 by compressing video sample timestamps. This is a functional app-side time-lapse implementation, not a reproduction of Xiaomi's complete time-lapse controls or pipeline.
 - Portrait mode uses CameraX OEM Bokeh only when the rear camera advertises that extension. If Bokeh is unavailable, Luma returns to Photo mode rather than inventing fake depth blur.
-- Night mode currently uses a simplified multi-frame capture and selects a sharp frame; it is not a full Xiaomi multi-frame night merge.
+- Night mode uses the CameraX OEM Night extension when the rear camera advertises it. Otherwise it captures five JPEG frames and saves the sharpest original frame as a basic fallback; it is not a full multi-frame merge.
+- HDR uses the CameraX OEM HDR extension when advertised; otherwise it uses Luma's single-frame local tone-mapping fallback.
 - Gallery, grid, histogram, clipping and focus-peaking overlays.
 - JSON import / export for image adjustment presets.
 
 ## Known limitations requiring device validation
 
 - OEM Portrait/Bokeh availability depends on the actual active camera and MIUI firmware. Depth16 streams are reported in diagnostics, but Luma does not yet implement its own depth-map portrait segmentation.
-- Xiaomi multi-frame HDR, proprietary MFNR, original ISP tuning and the full Xiaomi Night/50MP processing chain are not replicated. Private MediaTek/Xiaomi vendor tags are reported for diagnostics; unverified values are never forced into capture requests.
+- Xiaomi's exact multi-frame HDR, proprietary MFNR, original ISP tuning and complete Xiaomi Night/50MP processing chains are not replicated. CameraX OEM HDR/Night/Bokeh extensions are used only when advertised, but their output is not guaranteed to match Xiaomi's bundled camera modes. Private MediaTek/Xiaomi vendor tags are reported for diagnostics; unverified values are never forced into capture requests.
 - A listed 8160×6144 stream does not by itself reproduce Xiaomi's proprietary multi-frame 50MP processing.
 - The ten-control preview uses GPU processing while saved JPEG processing uses CPU bitmaps; color and detail may differ until checked with real handset photos.
 - Portrait, Time-lapse, 50MP, HDR and Night capture output, EXIF, memory use and thermals all require on-device testing.
@@ -90,7 +91,7 @@ Every push runs the Android debug build. Open the repository's Actions tab, sele
 - Test 1× / 2× zoom, focus, exposure, flash and the camera switch.
 - Capture JPEGs with each of the ten Tune controls separately; compare live preview with saved photos.
 - Repeat with RAW+JPEG enabled if the device reports support, and inspect the developed DNG/JPEG.
-- Test Portrait and check whether OEM Bokeh is advertised; verify mode falls back safely if it is not.
+- Test Portrait/Bokeh, Night and HDR; check the diagnostics report to confirm which OEM extensions are advertised and verify fallback behavior when unavailable.
 - Record a normal video and an 8× Time-lapse; confirm the time-lapse MP4 plays and has no audio.
 - Test 50MP, Night and HDR output; inspect actual dimensions, EXIF and artifacts rather than relying on the mode label.
 - Check orientation notification, Preserve settings, sustained use, crashes, memory and heat.

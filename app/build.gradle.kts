@@ -12,8 +12,8 @@ android {
         applicationId = "com.lumapro.camera"
         minSdk = 29
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.3.0-native"
+        versionCode = 6
+        versionName = "1.4.0-native"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
