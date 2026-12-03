@@ -76,7 +76,7 @@ class CapabilityProbe(context: Context) {
             appendLine()
             appendLine("#### CaptureResult keys advertised by HAL")
             val resultKeys = c.availableCaptureResultKeys.orEmpty()
-            resultKeys.sortedBy { it.name }.forEach { appendLine("- ${it.name} : ${it.type.simpleName}") }
+            resultKeys.sortedBy { it.name }.forEach { appendLine("- ${it.name}") }
             appendLine()
             appendLine("#### Session keys advertised by HAL")
             val sessionKeys = c.availableSessionKeys.orEmpty()
