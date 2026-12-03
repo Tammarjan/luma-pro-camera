@@ -1182,7 +1182,7 @@ private fun LumaCameraScreen() {
                             } else if (isCapturing) {
                                 "…"
                             } else {
-                                ""
+                                "●"
                             },
                             style = MaterialTheme.typography.headlineMedium
                         )
@@ -1221,23 +1221,29 @@ private fun LumaCameraScreen() {
         }
 
         if (showQuickControls) {
-            Dialog(onDismissRequest = { showQuickControls = false }) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.12f))
+                        .clickable { showQuickControls = false }
+                )
                 Column(
-                    modifier = Modifier.fillMaxWidth()
-                        .background(Color(0xF0161616), RoundedCornerShape(22.dp))
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(top = stockTopHeight)
+                        .background(
+                            Color(0xD9161616),
+                            RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                        )
+                        .padding(horizontal = 11.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("CAMERA CONTROLS", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                        QuickCameraChip("DONE", true) { showQuickControls = false }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        QuickCameraChip(if (flashEnabled) "FLASH ON" else "FLASH OFF", true, flashEnabled) {
+                        QuickCameraChip(if (flashEnabled) "FLASH ON" else "FLASH OFF", flashAvailable || !flashEnabled, flashEnabled) {
                             flashEnabled = !flashEnabled
                             imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
                         }
@@ -1247,38 +1253,39 @@ private fun LumaCameraScreen() {
                         QuickCameraChip(if (gridEnabled) "GRID ON" else "GRID", true, gridEnabled) {
                             gridEnabled = !gridEnabled
                         }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        QuickCameraChip(if (aspectRatioWide) "16:9" else "4:3", !isCapturing) {
-                            if (!isCapturing) aspectRatioWide = !aspectRatioWide
-                        }
-                        QuickCameraChip(
-                            if (captureTimerSeconds == 0) "TIMER OFF" else "TIMER " + captureTimerSeconds + "s",
-                            !isCapturing
-                        ) {
-                            captureTimerSeconds = when (captureTimerSeconds) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }
-                        }
                         QuickCameraChip("TUNE", true, showAdjustments) {
                             showQuickControls = false
                             showAdjustments = true
                         }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         QuickCameraChip("SETTINGS", true) {
                             showQuickControls = false
                             showSettings = true
                         }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        QuickCameraChip(if (aspectRatioWide) "16:9" else "4:3", !isCapturing) {
+                            if (!isCapturing) aspectRatioWide = !aspectRatioWide
+                        }
+                        QuickCameraChip(
+                            if (captureTimerSeconds == 0) "TIMER OFF" else "TIMER ${captureTimerSeconds}s",
+                            !isCapturing
+                        ) {
+                            captureTimerSeconds = when (captureTimerSeconds) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }
+                        }
+                        QuickCameraChip(if (videoMode) "VIDEO" else "PHOTO", true, true) {
+                            videoMode = !videoMode
+                            timeLapseMode = false
+                            portraitMode = false
+                            nightMode = false
+                            superResolutionMode = false
+                        }
                         QuickCameraChip("GALLERY", true) {
                             showQuickControls = false
                             showGallery = true
-                        }
-                        QuickCameraChip("SWITCH", true) {
-                            if (!isRecordingVideo) {
-                                lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
-                                    CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
-                                portraitMode = false
-                            }
-                            showQuickControls = false
                         }
                     }
                 }
