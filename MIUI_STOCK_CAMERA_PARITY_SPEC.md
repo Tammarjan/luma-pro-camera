@@ -74,9 +74,18 @@ These defaults are not interchangeable with the user's current stored settings s
 ## Current branch and implementation discipline
 
 - Repository: `Tammarjan/luma-pro-camera`
-- Working branch: `miui-stock-camera-clone`
+- Current working branch: `stock-ui-quality-parity` (the older `miui-stock-camera-clone` branch is preserved and not modified)
 - Do not modify `main` while implementing this parity branch.
 - Keep the app package separate from the privileged stock camera package.
 - Never replace the Xiaomi system camera APK or alter Magisk modules as part of this app clone task.
 - Every mode must have a real compatible capture path or be clearly marked unavailable; do not show fake working behavior.
 - Preserve the exact stock UI settings and visible labels where practical, but only enable operations supported by the Luma implementation and device capabilities.
+
+
+## Implementation status (2026-12-03)
+
+- Compact main camera layout is implemented on `stock-ui-quality-parity`; the top toolbar now contains Flash, expand and HDR/HDR+ controls.
+- Main mode rail includes Time-lapse, Video, Photo, Portrait, Night and 50MP. Portrait is enabled only when the CameraX OEM Bokeh extension is advertised; Night uses OEM Night when available and otherwise a five-frame best-frame fallback; Time-lapse is implemented as accelerated video output.
+- Xiaomi 50MP capture uses the advertised `superResolution.enabled` byte request key only when the 8160×6144 super-resolution stream configuration is reported. Its output still requires device validation against the Xiaomi stock app.
+- Unsupported scene suggestions, screen-off shooting and Xiaomi shutter-sound profile controls are disabled in the standalone app instead of being exposed as working toggles.
+- The debug build compiles in GitHub Actions. Installation, camera runtime, thermal/memory behavior, and image-output parity remain unverified on the target handset.
