@@ -1496,18 +1496,40 @@ private fun LumaCameraScreen() {
                         liveBrightness = 0f
                         liveContrast = 0f
                         liveSaturation = 0f
+                        liveWarmth = 0f
+                        liveTint = 0f
                         liveDenoise = 0f
                         liveColorNoiseReduction = 0f
+                        liveSharpening = 0f
                         liveClarity = 0f
                         liveTexture = 0f
+                        liveHighlights = 0f
+                        liveShadows = 0f
                         liveWhites = 0f
                         liveBlacks = 0f
                         hdrMode = 0
                         captureTimerSeconds = 0
                         aspectRatioWide = false
                         fullResolutionEnabled = false
+                        rawCaptureEnabled = false
                         videoMode = false
+                        timeLapseMode = false
+                        portraitMode = false
                         nightMode = false
+                        histogramEnabled = false
+                        zebraEnabled = false
+                        peakingEnabled = false
+                        levelEnabled = false
+                        focusLockEnabled = false
+                        exposureIndex = 0
+                        manualExposureEnabled = false
+                        manualFocusEnabled = false
+                        focusDistance = 0f
+                        selectedWbMode = CaptureRequest.CONTROL_AWB_MODE_AUTO
+                        setStockAutoCameraDefaults(camera, exposureMin, exposureMax)
+                        setAutoFocus(camera)
+                        setWhiteBalance(camera, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+                        imageCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
                         Toast.makeText(context, "Camera settings restored", Toast.LENGTH_SHORT).show()
                     })
                     Spacer(Modifier.height(18.dp))
