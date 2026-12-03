@@ -80,7 +80,7 @@ class CapabilityProbe(context: Context) {
             appendLine()
             appendLine("#### Session keys advertised by HAL")
             val sessionKeys = c.availableSessionKeys.orEmpty()
-            sessionKeys.sortedBy { it.name }.forEach { appendLine("- ${it.name} : ${it.type.simpleName}") }
+            sessionKeys.sortedBy { it.name }.forEach { appendLine("- ${it.name}") }
             appendLine()
             val vendorCharacteristics = characteristicKeys.filterNot { it.name.startsWith("android.") }
             val vendorRequests = requestKeys.filterNot { it.name.startsWith("android.") }
