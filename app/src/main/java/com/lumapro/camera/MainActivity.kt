@@ -383,7 +383,7 @@ private fun LumaCameraScreen() {
             rawDeveloping = true
             cameraScope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    runCatching { developDngToJpeg(context, uri, if (liveDenoise <= 0.001f) 0.65f else liveDenoise, liveBrightness, liveContrast, liveSaturation, liveWarmth, liveTint, liveSharpening, liveClarity, liveTexture, liveHighlights, liveShadows, liveColorNoiseReduction, liveWhites, liveBlacks, hdrStrength) }
+                    runCatching { developDngToJpeg(context, uri, liveDenoise, liveBrightness, liveContrast, liveSaturation, liveWarmth, liveTint, liveSharpening, liveClarity, liveTexture, liveHighlights, liveShadows, liveColorNoiseReduction, liveWhites, liveBlacks, hdrStrength) }
                 }
                 rawDeveloping = false
                 // The system document picker backgrounds the Activity. Always recreate the
