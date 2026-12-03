@@ -13,8 +13,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 
 class ProbeActivity : Activity() {
     private lateinit var reportView: TextView
@@ -33,8 +31,8 @@ class ProbeActivity : Activity() {
         root.addView(Button(this).apply {
             text = "Run Camera2 Probe"
             setOnClickListener {
-                if (ContextCompat.checkSelfPermission(this@ProbeActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                    ActivityCompat.requestPermissions(this@ProbeActivity, arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+                if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
                 } else runProbe()
             }
         })
