@@ -1398,7 +1398,7 @@ private fun LumaCameraScreen() {
                         }
                         QuickCameraChip(
                             when (hdrMode) { 0 -> "HDR OFF"; 1 -> "HDR"; else -> "HDR+" },
-                            true, hdrMode != 0
+                            !isRecordingVideo && !isCapturing, hdrMode != 0
                         ) {
                             hdrMode = when (hdrMode) { 0 -> 1; 1 -> 2; else -> 0 }
                         }
@@ -1409,7 +1409,7 @@ private fun LumaCameraScreen() {
                             showQuickControls = false
                             showAdjustments = true
                         }
-                        QuickCameraChip("SETTINGS", true) {
+                        QuickCameraChip("SETTINGS", !isRecordingVideo) {
                             showQuickControls = false
                             showSettings = true
                         }
@@ -1424,18 +1424,18 @@ private fun LumaCameraScreen() {
                         }
                         QuickCameraChip(
                             if (captureTimerSeconds == 0) "TIMER OFF" else "TIMER ${captureTimerSeconds}s",
-                            !isCapturing
+                            !isCapturing && !isRecordingVideo
                         ) {
                             captureTimerSeconds = when (captureTimerSeconds) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }
                         }
-                        QuickCameraChip(if (videoMode) "VIDEO" else "PHOTO", true, true) {
+                        QuickCameraChip(if (videoMode) "VIDEO" else "PHOTO", !isRecordingVideo, true) {
                             videoMode = !videoMode
                             timeLapseMode = false
                             portraitMode = false
                             nightMode = false
                             superResolutionMode = false
                         }
-                        QuickCameraChip("PRO", true) {
+                        QuickCameraChip("PRO", !isRecordingVideo) {
                             showQuickControls = false
                             showProControls = true
                         }
@@ -1538,7 +1538,7 @@ private fun LumaCameraScreen() {
                             camera?.cameraControl?.setExposureCompensationIndex(exposureIndex)
                         },
                         valueRange = exposureMin.toFloat()..exposureMax.coerceAtLeast(exposureMin + 1).toFloat(),
-                        enabled = camera != null && !manualExposureEnabled && exposureMax > exposureMin
+                        enabled = camera != null && !manualExposureEnabled && exposureMax > exposureMin && !isRecordingVideo
                     )
 
                     Divider(color = Color(0xFF3A3A3A))
@@ -1553,7 +1553,7 @@ private fun LumaCameraScreen() {
                         }
                         androidx.compose.material3.Switch(
                             checked = manualExposureEnabled,
-                            enabled = manualSensorSupported && !isCapturing,
+                            enabled = manualSensorSupported && !isCapturing && !isRecordingVideo,
                             onCheckedChange = { enabled ->
                                 manualExposureEnabled = enabled
                                 if (enabled) {
@@ -1573,7 +1573,7 @@ private fun LumaCameraScreen() {
                             if (manualExposureEnabled) setManualExposure(camera, true, isoValue, shutterValueNs)
                         },
                         valueRange = safeIsoMin.toFloat()..safeIsoMax.toFloat(),
-                        enabled = manualSensorSupported && manualExposureEnabled,
+                        enabled = manualSensorSupported && manualExposureEnabled && !isRecordingVideo,
                         onValueChangeFinished = { cameraRestartToken++ }
                     )
                     Text("Shutter $shutterLabel", color = Color.White, style = MaterialTheme.typography.labelMedium)
@@ -1584,7 +1584,7 @@ private fun LumaCameraScreen() {
                             if (manualExposureEnabled) setManualExposure(camera, true, isoValue, shutterValueNs)
                         },
                         valueRange = 0f..1f,
-                        enabled = manualSensorSupported && manualExposureEnabled,
+                        enabled = manualSensorSupported && manualExposureEnabled && !isRecordingVideo,
                         onValueChangeFinished = { cameraRestartToken++ }
                     )
 
@@ -1600,7 +1600,7 @@ private fun LumaCameraScreen() {
                         }
                         androidx.compose.material3.Switch(
                             checked = manualFocusEnabled,
-                            enabled = manualFocusSupported && !isCapturing,
+                            enabled = manualFocusSupported && !isCapturing && !isRecordingVideo,
                             onCheckedChange = { enabled ->
                                 manualFocusEnabled = enabled
                                 if (enabled) setManualFocus(camera, focusDistance) else setAutoFocus(camera)
@@ -1614,7 +1614,7 @@ private fun LumaCameraScreen() {
                             if (manualFocusEnabled) setManualFocus(camera, focusDistance)
                         },
                         valueRange = 0f..focusDistanceMax.coerceAtLeast(0.01f),
-                        enabled = manualFocusSupported && manualFocusEnabled,
+                        enabled = manualFocusSupported && manualFocusEnabled && !isRecordingVideo,
                         onValueChangeFinished = { cameraRestartToken++ }
                     )
 
@@ -1626,7 +1626,7 @@ private fun LumaCameraScreen() {
                     ) {
                         supportedWbModes.distinct().forEach { mode ->
                             QuickCameraChip(
-                                whiteBalanceName(mode), true, selectedWbMode == mode
+                                whiteBalanceName(mode), !isRecordingVideo, selectedWbMode == mode
                             ) {
                                 selectedWbMode = mode
                                 setWhiteBalance(camera, mode)
@@ -1647,7 +1647,7 @@ private fun LumaCameraScreen() {
                         }
                         androidx.compose.material3.Switch(
                             checked = rawCaptureEnabled,
-                            enabled = rawJpegSupported && !isCapturing,
+                            enabled = rawJpegSupported && !isCapturing && !isRecordingVideo,
                             onCheckedChange = {
                                 rawCaptureEnabled = it
                                 cameraRestartToken++
@@ -1664,7 +1664,7 @@ private fun LumaCameraScreen() {
                         }
                         androidx.compose.material3.Switch(
                             checked = fullResolutionEnabled,
-                            enabled = fullResolutionModeLabel != null && !isCapturing,
+                            enabled = fullResolutionModeLabel != null && !isCapturing && !isRecordingVideo,
                             onCheckedChange = {
                                 fullResolutionEnabled = it
                                 cameraRestartToken++
@@ -3495,6 +3495,7 @@ private fun CameraPreview(
             bokehCameraSelector = null
             nightCameraSelector = null
             hdrCameraSelector = null
+            onPortraitExtensionAvailabilityChanged(false)
             onNightExtensionAvailabilityChanged(false)
             onHdrExtensionAvailabilityChanged(false)
         } else if (lensFacing != CameraSelector.LENS_FACING_BACK) {
@@ -3512,6 +3513,9 @@ private fun CameraPreview(
                 else -> null
             }
             if (requestedMode != null) {
+                if (requestedMode != ExtensionMode.BOKEH) onPortraitExtensionAvailabilityChanged(false)
+                if (requestedMode != ExtensionMode.NIGHT) onNightExtensionAvailabilityChanged(false)
+                if (requestedMode != ExtensionMode.HDR) onHdrExtensionAvailabilityChanged(false)
                 val executor = ContextCompat.getMainExecutor(context)
                 val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
                 cameraProviderFuture.addListener({
@@ -3987,7 +3991,6 @@ private fun CameraPreview(
             onCameraReady(null, null, null)
             // Do not clear RAW support during a rebind: toggling RAW itself disposes this effect,
             // and clearing the capability here immediately turns the user toggle back off.
-            onPhotoModesChanged(null, null)
             onHardwareInfoChanged("Camera diagnostics unavailable while camera is closed.")
             if (cameraProviderFuture.isDone) {
                 runCatching { cameraProviderFuture.get().unbindAll() }
