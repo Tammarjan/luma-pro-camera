@@ -378,6 +378,7 @@ private fun LumaCameraScreen() {
     var levelEnabled by remember { mutableStateOf(false) }
     var focusLockEnabled by remember { mutableStateOf(false) }
     var rollDegrees by remember { mutableFloatStateOf(0f) }
+    var deviceParallelToGround by remember { mutableStateOf(false) }
     var rawJpegSupported by remember { mutableStateOf(false) }
     var rawCaptureEnabled by remember { mutableStateOf(false) }
     var rawDeveloping by remember { mutableStateOf(false) }
@@ -509,8 +510,9 @@ private fun LumaCameraScreen() {
         }
     }
 
-    DisposableEffect(levelEnabled) {
-        if (!levelEnabled) {
+    DisposableEffect(levelEnabled, notifyOrientation) {
+        if (!levelEnabled && !notifyOrientation) {
+            deviceParallelToGround = false
             onDispose { }
         } else {
             val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -519,8 +521,15 @@ private fun LumaCameraScreen() {
                 override fun onSensorChanged(event: SensorEvent) {
                     val x = event.values[0]
                     val y = event.values[1]
-                    val measured = Math.toDegrees(kotlin.math.atan2(x.toDouble(), y.toDouble())).toFloat()
-                    rollDegrees = (rollDegrees * 0.82f) + (measured * 0.18f)
+                    val z = event.values.getOrElse(2) { 0f }
+                    val gravityMagnitude = kotlin.math.sqrt(x * x + y * y + z * z)
+                    if (gravityMagnitude > 1f) {
+                        deviceParallelToGround = kotlin.math.abs(z) / gravityMagnitude >= 0.94f
+                    }
+                    if (levelEnabled) {
+                        val measured = Math.toDegrees(kotlin.math.atan2(x.toDouble(), y.toDouble())).toFloat()
+                        rollDegrees = (rollDegrees * 0.82f) + (measured * 0.18f)
+                    }
                 }
                 override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
             }
@@ -823,6 +832,21 @@ private fun LumaCameraScreen() {
                         drawCircle(Color.White, radius = 5.dp.toPx(), center = center)
                         drawCircle(Color.Black, radius = 2.dp.toPx(), center = center)
                     }
+                }
+            }
+            if (notifyOrientation && deviceParallelToGround) {
+                Surface(
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .offset(y = stockTopHeight + 14.dp),
+                    color = Color(0xCC222222),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Text(
+                        "DEVICE PARALLEL TO GROUND",
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
             if (showCaptureFlash) {
@@ -1243,7 +1267,7 @@ private fun LumaCameraScreen() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        QuickCameraChip(if (flashEnabled) "FLASH ON" else "FLASH OFF", flashAvailable || !flashEnabled, flashEnabled) {
+                        QuickCameraChip(if (flashEnabled) "FLASH ON" else "FLASH OFF", flashAvailable, flashEnabled) {
                             flashEnabled = !flashEnabled
                             imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
                         }
