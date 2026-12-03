@@ -1128,12 +1128,112 @@ private fun LumaCameraScreen() {
                 }
             }
 
+            if (isRecordingVideo) {
+                Text(
+                    "● REC • " + recordingSeconds + "s",
+                    color = Color(0xFFFF5252),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = stockBottomHeight - 180.dp)
+                )
+            }
+
+        if (showQuickControls) {
+            // Keep the expanded quick-controls scrim confined to the top toolbar area;
+            // it must never cover the mode rail, gallery thumbnail, or shutter button.
+            Box(
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(stockTopHeight + 125.dp)
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.12f))
+                        .clickable { showQuickControls = false }
+                )
+                Column(
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(top = stockTopHeight)
+                        .background(
+                            Color(0xD9161616),
+                            RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                        )
+                        .padding(horizontal = 11.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        QuickCameraChip(if (flashEnabled) "FLASH ON" else "FLASH OFF", flashAvailable, flashEnabled) {
+                            flashEnabled = !flashEnabled
+                            if (videoMode) {
+                                camera?.cameraControl?.enableTorch(flashEnabled)
+                            } else {
+                                imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+                            }
+                        }
+                        QuickCameraChip(
+                            when (hdrMode) { 0 -> "HDR OFF"; 1 -> "HDR"; else -> "HDR+" },
+                            !isRecordingVideo && !isCapturing, hdrMode != 0
+                        ) {
+                            hdrMode = when (hdrMode) { 0 -> 1; 1 -> 2; else -> 0 }
+                        }
+                        QuickCameraChip(if (gridEnabled) "GRID ON" else "GRID", true, gridEnabled) {
+                            gridEnabled = !gridEnabled
+                        }
+                        QuickCameraChip("TUNE", true, focusedAdjustment != null || showAdjustments) {
+                            showQuickControls = false
+                            showAdjustments = false
+                            focusedAdjustment = focusedAdjustment ?: "brightness"
+                        }
+                        QuickCameraChip("SETTINGS", !isRecordingVideo) {
+                            showQuickControls = false
+                            showSettings = true
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        QuickCameraChip(if (aspectRatioWide) "16:9" else "4:3", !isCapturing && !isRecordingVideo) {
+                            if (!isCapturing) aspectRatioWide = !aspectRatioWide
+                        }
+                        QuickCameraChip(
+                            if (captureTimerSeconds == 0) "TIMER OFF" else "TIMER ${captureTimerSeconds}s",
+                            !isCapturing && !isRecordingVideo
+                        ) {
+                            captureTimerSeconds = when (captureTimerSeconds) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }
+                        }
+                        QuickCameraChip(if (videoMode) "VIDEO" else "PHOTO", !isRecordingVideo, true) {
+                            videoMode = !videoMode
+                            timeLapseMode = false
+                            portraitMode = false
+                            nightMode = false
+                            superResolutionMode = false
+                        }
+                        QuickCameraChip("PRO", !isRecordingVideo) {
+                            showQuickControls = false
+                            showProControls = true
+                        }
+                        QuickCameraChip("GALLERY", true) {
+                            showQuickControls = false
+                            showGallery = true
+                        }
+                    }
+                }
+            }
+        }
+
             Column(
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(stockBottomHeight)
-                    // Keep mode rail, gallery and shutter visible above quick controls.
-                    .zIndex(3f),
+                    .background(Color.Black)
+                    // Render the camera dock last and above the preview/expanded controls.
+                    .zIndex(20f),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(
@@ -1369,105 +1469,6 @@ private fun LumaCameraScreen() {
 
                 Spacer(Modifier.weight(1f))
             }
-
-            if (isRecordingVideo) {
-                Text(
-                    "● REC • " + recordingSeconds + "s",
-                    color = Color(0xFFFF5252),
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = stockBottomHeight - 180.dp)
-                )
-            }
-
-        if (showQuickControls) {
-            // Keep the expanded quick-controls scrim confined to the top toolbar area;
-            // it must never cover the mode rail, gallery thumbnail, or shutter button.
-            Box(
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(stockTopHeight + 125.dp)
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.12f))
-                        .clickable { showQuickControls = false }
-                )
-                Column(
-                    modifier = Modifier.align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .padding(top = stockTopHeight)
-                        .background(
-                            Color(0xD9161616),
-                            RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
-                        )
-                        .padding(horizontal = 11.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(13.dp)
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        QuickCameraChip(if (flashEnabled) "FLASH ON" else "FLASH OFF", flashAvailable, flashEnabled) {
-                            flashEnabled = !flashEnabled
-                            if (videoMode) {
-                                camera?.cameraControl?.enableTorch(flashEnabled)
-                            } else {
-                                imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
-                            }
-                        }
-                        QuickCameraChip(
-                            when (hdrMode) { 0 -> "HDR OFF"; 1 -> "HDR"; else -> "HDR+" },
-                            !isRecordingVideo && !isCapturing, hdrMode != 0
-                        ) {
-                            hdrMode = when (hdrMode) { 0 -> 1; 1 -> 2; else -> 0 }
-                        }
-                        QuickCameraChip(if (gridEnabled) "GRID ON" else "GRID", true, gridEnabled) {
-                            gridEnabled = !gridEnabled
-                        }
-                        QuickCameraChip("TUNE", true, focusedAdjustment != null || showAdjustments) {
-                            showQuickControls = false
-                            showAdjustments = false
-                            focusedAdjustment = focusedAdjustment ?: "brightness"
-                        }
-                        QuickCameraChip("SETTINGS", !isRecordingVideo) {
-                            showQuickControls = false
-                            showSettings = true
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        QuickCameraChip(if (aspectRatioWide) "16:9" else "4:3", !isCapturing && !isRecordingVideo) {
-                            if (!isCapturing) aspectRatioWide = !aspectRatioWide
-                        }
-                        QuickCameraChip(
-                            if (captureTimerSeconds == 0) "TIMER OFF" else "TIMER ${captureTimerSeconds}s",
-                            !isCapturing && !isRecordingVideo
-                        ) {
-                            captureTimerSeconds = when (captureTimerSeconds) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }
-                        }
-                        QuickCameraChip(if (videoMode) "VIDEO" else "PHOTO", !isRecordingVideo, true) {
-                            videoMode = !videoMode
-                            timeLapseMode = false
-                            portraitMode = false
-                            nightMode = false
-                            superResolutionMode = false
-                        }
-                        QuickCameraChip("PRO", !isRecordingVideo) {
-                            showQuickControls = false
-                            showProControls = true
-                        }
-                        QuickCameraChip("GALLERY", true) {
-                            showQuickControls = false
-                            showGallery = true
-                        }
-                    }
-                }
-            }
-        }
 
         if (showAdjustments) {
             Dialog(onDismissRequest = { showAdjustments = false }) {
