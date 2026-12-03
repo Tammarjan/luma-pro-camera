@@ -4,6 +4,9 @@ This is a separate, read-only Android app module in the `luma-capability-probe` 
 
 ## Build
 
+Latest Camera2 key-enumeration compiler fix: commit `630ed1752970da98c8bfd6adfaa0cd4b84f35004`.
+
+
 The GitHub Actions workflow `.github/workflows/probe-apk.yml` builds:
 
 ```bash
