@@ -1639,7 +1639,11 @@ private fun applyChromaNoiseReduction(
     clarity: Float = 0f,
     texture: Float = 0f,
     highlights: Float = 0f,
-    shadows: Float = 0f
+    shadows: Float = 0f,
+    colorNoiseReduction: Float = 0f,
+    whites: Float = 0f,
+    blacks: Float = 0f,
+    hdrStrength: Float = 0f
 ) {
     require(source.width == destination.width && source.height == destination.height)
     require(source !== destination) { "RAW denoiser requires separate source and destination bitmaps" }
@@ -1656,8 +1660,8 @@ private fun applyChromaNoiseReduction(
     // speckle. Unlike the previous fixed cross blur, every neighbour is weighted
     // by its luminance similarity so strong edges are not averaged together.
     val noiseSigma = 7f + amount * 20f
-    val lumaBlend = 0.20f + amount * 0.55f
-    val chromaBlend = 0.40f + amount * 0.48f
+    val lumaBlend = amount * 0.75f
+    val chromaBlend = colorNoiseReduction.coerceIn(0f, 1f) * 0.88f
     val sigmaSquared = noiseSigma * noiseSigma
 
     fun luma(pixel: Int): Float {
@@ -1737,10 +1741,15 @@ private fun applyChromaNoiseReduction(
             val normalizedY = (finalY / 255f).coerceIn(0f, 1f)
             val shadowMask = 1f - ((normalizedY - 0.08f) / 0.58f).coerceIn(0f, 1f)
             val highlightMask = ((normalizedY - 0.34f) / 0.58f).coerceIn(0f, 1f)
-            val shadowLift = shadowMask * shadows.coerceIn(0f, 1f) * 0.18f
-            val highlightPull = highlightMask * highlights.coerceIn(0f, 1f) * 0.22f
+            val shadowLift = shadowMask * (shadows.coerceIn(0f, 1f) * 0.18f +
+                blacks.coerceIn(0f, 1f) * 0.16f + hdrStrength.coerceIn(0f, 1f) * 0.12f)
+            val blackCrush = shadowMask * (-blacks).coerceIn(0f, 1f) * 0.14f
+            val highlightPull = highlightMask * (highlights.coerceIn(0f, 1f) * 0.22f +
+                (-whites).coerceIn(0f, 1f) * 0.18f + hdrStrength.coerceIn(0f, 1f) * 0.20f)
+            val whiteLift = highlightMask * whites.coerceIn(0f, 1f) * 0.14f
             val mappedY = (normalizedY + shadowLift * (1f - normalizedY) -
-                highlightPull * normalizedY).coerceIn(0f, 1f)
+                highlightPull * normalizedY + whiteLift * (1f - normalizedY) -
+                blackCrush * normalizedY).coerceIn(0f, 1f)
             finalY = (mappedY * 255f).coerceIn(0f, 255f)
 
             val outR = (finalY + 1.402f * (filteredCr - 128f)).toInt().coerceIn(0, 255)
@@ -1772,7 +1781,11 @@ private fun developDngToJpeg(
     clarity: Float = 0f,
     texture: Float = 0f,
     highlights: Float = 0f,
-    shadows: Float = 0f
+    shadows: Float = 0f,
+    colorNoiseReduction: Float = 0f,
+    whites: Float = 0f,
+    blacks: Float = 0f,
+    hdrStrength: Float = 0f
 ) {
     // DNG orientation is stored in TIFF/EXIF metadata. LibRaw's Android bitmap
     // path can return sensor-native orientation, so retain the display rotation.
@@ -1864,7 +1877,11 @@ private fun developDngToJpeg(
             clarity = clarity,
             texture = texture,
             highlights = highlights,
-            shadows = shadows
+            shadows = shadows,
+            colorNoiseReduction = colorNoiseReduction,
+            whites = whites,
+            blacks = blacks,
+            hdrStrength = hdrStrength
         )
         // The denoiser writes its result into bitmap (the destination). Return
         // that destination; returning output here would silently discard the
@@ -2151,7 +2168,11 @@ private fun processCapturedJpeg(
             clarity = settings.clarity,
             texture = settings.texture,
             highlights = settings.highlights,
-            shadows = settings.shadows
+            shadows = settings.shadows,
+            colorNoiseReduction = settings.colorNoiseReduction,
+            whites = settings.whites,
+            blacks = settings.blacks,
+            hdrStrength = settings.hdrStrength
         )
         processed?.recycle()
         processed = null
@@ -2266,7 +2287,11 @@ private fun capturePhoto(
                                         clarity = processing.clarity,
                                         texture = processing.texture,
                                         highlights = processing.highlights,
-                                        shadows = processing.shadows
+                                        shadows = processing.shadows,
+                                        colorNoiseReduction = processing.colorNoiseReduction,
+                                        whites = processing.whites,
+                                        blacks = processing.blacks,
+                                        hdrStrength = processing.hdrStrength
                                     )
                                 }.onFailure {
                                     android.util.Log.e("LumaProCamera", "LibRaw development failed; using camera JPEG fallback", it)
