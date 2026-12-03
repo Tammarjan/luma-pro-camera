@@ -403,6 +403,7 @@ private fun LumaCameraScreen() {
         manualFocusEnabled = false
         selectedWbMode = CaptureRequest.CONTROL_AWB_MODE_AUTO
         focusDistance = 0f
+        exposureIndex = 0
     }
 
     var cameraModeRestored by remember { mutableStateOf(false) }
@@ -823,7 +824,7 @@ private fun LumaCameraScreen() {
                         val range = readyCamera.cameraInfo.exposureState.exposureCompensationRange
                         exposureMin = range.lower
                         exposureMax = range.upper
-                        exposureIndex = 0.coerceIn(range.lower, range.upper)
+                        exposureIndex = exposureIndex.coerceIn(range.lower, range.upper)
                         zoomRatio = 1f
                         val zoomState = readyCamera.cameraInfo.zoomState.value
                         minZoomRatio = zoomState?.minZoomRatio ?: 1f
@@ -874,10 +875,15 @@ private fun LumaCameraScreen() {
                                 manualSensorSupported = false
                             }
                         }.onFailure { manualSensorSupported = false }
+                        if (!manualSensorSupported && manualExposureEnabled) manualExposureEnabled = false
+                        if (!manualFocusSupported && manualFocusEnabled) manualFocusEnabled = false
                         if (manualExposureEnabled && manualSensorSupported) {
                             setManualExposure(readyCamera, true, isoValue, shutterValueNs)
                         } else {
                             setStockAutoCameraDefaults(readyCamera, range.lower, range.upper)
+                            readyCamera.cameraControl.setExposureCompensationIndex(
+                                exposureIndex.coerceIn(range.lower, range.upper)
+                            )
                         }
                         if (manualFocusEnabled && manualFocusSupported) {
                             setManualFocus(readyCamera, focusDistance)
