@@ -618,7 +618,17 @@ private fun LumaCameraScreen() {
                 if (nightMode && !videoMode && !nightExtensionActive) {
                     captureNightPhoto(
                         context, capture, ContextCompat.getMainExecutor(context),
-                        captureLocation, reverseHorizontal, complete
+                        captureLocation, reverseHorizontal,
+                        PhotoProcessingSettings(
+                            brightness = liveBrightness, contrast = liveContrast,
+                            saturation = liveSaturation, warmth = liveWarmth, tint = liveTint,
+                            denoise = liveDenoise, colorNoiseReduction = liveColorNoiseReduction,
+                            sharpening = liveSharpening, clarity = liveClarity, texture = liveTexture,
+                            highlights = liveHighlights, shadows = liveShadows,
+                            whites = liveWhites, blacks = liveBlacks, hdrStrength = effectiveHdrStrength,
+                            jpegQuality = jpegQuality
+                        ),
+                        complete
                     )
                 } else capturePhoto(
                     context, capture, ContextCompat.getMainExecutor(context),
@@ -2582,6 +2592,7 @@ private fun captureNightPhoto(
     mainExecutor: Executor,
     location: Location?,
     reverseHorizontal: Boolean,
+    processing: PhotoProcessingSettings,
     onComplete: (Boolean) -> Unit
 ) {
     val dir = File(context.cacheDir, "luma_night").apply { mkdirs() }
@@ -2666,7 +2677,7 @@ private fun captureNightPhoto(
         return bestFile ?: error("No usable Night frame")
     }
 
-    fun saveOriginalFrame(file: File) {
+    fun saveOriginalFrame(file: File): Uri {
         val displayName = "Luma_Night_" +
             SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"
         val values = ContentValues().apply {
@@ -2687,6 +2698,7 @@ private fun captureNightPhoto(
             context.contentResolver.delete(uri, null, null)
             throw error
         }
+        return uri
     }
 
     fun captureNext(index: Int) {
@@ -2694,7 +2706,14 @@ private fun captureNightPhoto(
             Thread({
                 try {
                     val selected = chooseSharpestOriginal()
-                    saveOriginalFrame(selected)
+                    val savedUri = saveOriginalFrame(selected)
+                    if (processing.hasAdjustments) {
+                        runCatching {
+                            processCapturedJpeg(context, savedUri, processing, location, reverseHorizontal)
+                        }.onFailure {
+                            android.util.Log.e("LumaProCamera", "Night photo enhancement failed; original Night JPEG retained", it)
+                        }
+                    }
                     finish(true)
                 } catch (error: Exception) {
                     android.util.Log.e("LumaProCamera", "Night best-frame selection failed", error)
