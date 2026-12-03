@@ -550,7 +550,7 @@ private fun LumaCameraScreen() {
                     timerCountdown -= 1
                 }
                 val captureLocation = if (saveLocationInfo) getLastKnownCameraLocation(context) else null
-                captureRedmi13C50Mp(context, flashEnabled, captureLocation) { result ->
+                captureRedmi13C50Mp(context, flashEnabled, captureLocation, antiBanding, jpegQuality) { result ->
                     isCapturing = false
                     cameraRestartToken++
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2637,6 +2637,8 @@ private fun captureRedmi13C50Mp(
     context: Context,
     flashEnabled: Boolean,
     location: Location?,
+    antiBanding: String,
+    jpegQuality: Int,
     onComplete: (Result<Uri>) -> Unit
 ) {
     val mainExecutor = ContextCompat.getMainExecutor(context)
@@ -2816,15 +2818,60 @@ private fun captureRedmi13C50Mp(
                                         addTarget(surface)
                                         set(target.requestKey, 1.toByte())
                                         set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+                                        val aeModes = target.characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES)
+                                        val canUseAutoFlash = flashEnabled &&
+                                            target.characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
+                                            aeModes?.contains(CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH) == true
                                         set(CaptureRequest.CONTROL_AE_MODE,
-                                            if (flashEnabled && target.characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true)
-                                                CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH
+                                            if (canUseAutoFlash) CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH
                                             else CaptureRequest.CONTROL_AE_MODE_ON)
-                                        set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,
-                                            CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO)
+                                        val requestedAntibanding = when (antiBanding) {
+                                            "Off" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_OFF
+                                            "50 Hz" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ
+                                            "60 Hz" -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_60HZ
+                                            else -> CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO
+                                        }
+                                        val antibandingModes = target.characteristics.get(
+                                            CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES
+                                        )
+                                        val appliedAntibanding = if (antibandingModes?.contains(requestedAntibanding) == true) {
+                                            requestedAntibanding
+                                        } else {
+                                            CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO
+                                        }
+                                        set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, appliedAntibanding)
+                                        set(CaptureRequest.CONTROL_AE_LOCK, false)
+                                        set(CaptureRequest.CONTROL_AWB_LOCK, false)
                                         set(CaptureRequest.CONTROL_CAPTURE_INTENT,
                                             CaptureRequest.CONTROL_CAPTURE_INTENT_STILL_CAPTURE)
-                                        set(CaptureRequest.JPEG_QUALITY, 100.toByte())
+                                        set(CaptureRequest.JPEG_QUALITY, jpegQuality.coerceIn(70, 100).toByte())
+
+                                        val edgeModes = target.characteristics.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES)
+                                        if (edgeModes?.contains(CaptureRequest.EDGE_MODE_HIGH_QUALITY) == true) {
+                                            set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY)
+                                        }
+                                        val noiseModes = target.characteristics.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)
+                                        if (noiseModes?.contains(CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY) == true) {
+                                            set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+                                        }
+                                        val hotPixelModes = target.characteristics.get(CameraCharacteristics.HOT_PIXEL_AVAILABLE_HOT_PIXEL_MODES)
+                                        if (hotPixelModes?.contains(CaptureRequest.HOT_PIXEL_MODE_HIGH_QUALITY) == true) {
+                                            set(CaptureRequest.HOT_PIXEL_MODE, CaptureRequest.HOT_PIXEL_MODE_HIGH_QUALITY)
+                                        }
+                                        val toneMapModes = target.characteristics.get(CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES)
+                                        if (toneMapModes?.contains(CaptureRequest.TONEMAP_MODE_HIGH_QUALITY) == true) {
+                                            set(CaptureRequest.TONEMAP_MODE, CaptureRequest.TONEMAP_MODE_HIGH_QUALITY)
+                                        }
+                                        val aberrationModes = target.characteristics.get(CameraCharacteristics.COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES)
+                                        if (aberrationModes?.contains(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY) == true) {
+                                            set(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE,
+                                                CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY)
+                                        }
+                                        val shadingModes = target.characteristics.get(CameraCharacteristics.SHADING_AVAILABLE_MODES)
+                                        if (shadingModes?.contains(CaptureRequest.SHADING_MODE_HIGH_QUALITY) == true) {
+                                            set(CaptureRequest.SHADING_MODE, CaptureRequest.SHADING_MODE_HIGH_QUALITY)
+                                        }
+
                                         val afModes = target.characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
                                         if (afModes?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) == true) {
                                             set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
