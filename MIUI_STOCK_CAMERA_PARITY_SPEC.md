@@ -85,6 +85,7 @@ These defaults are not interchangeable with the user's current stored settings s
 ## Implementation status (2026-12-03)
 
 - Compact main camera layout is implemented on `stock-ui-quality-parity`; the top toolbar now contains Flash, expand and HDR/HDR+ controls.
+- A Pro controls panel is now exposed from the expanded quick controls. Manual ISO/shutter, manual focus, white balance, exposure compensation, RAW+JPEG and higher-resolution JPEG are gated by Camera2 capability reports.
 - Main mode rail includes Time-lapse, Video, Photo, Portrait, Night and 50MP. Portrait is enabled only when the CameraX OEM Bokeh extension is advertised; Night uses OEM Night when available and otherwise a five-frame best-frame fallback; Time-lapse is implemented as accelerated video output.
 - Xiaomi 50MP capture uses the advertised `superResolution.enabled` byte request key only when the 8160×6144 super-resolution stream configuration is reported. Its output still requires device validation against the Xiaomi stock app.
 - Unsupported scene suggestions, screen-off shooting and Xiaomi shutter-sound profile controls are disabled in the standalone app instead of being exposed as working toggles.
