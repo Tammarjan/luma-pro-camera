@@ -16,4 +16,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "LumaProCamera"
-include(":app")
+include(":app", ":probe")
