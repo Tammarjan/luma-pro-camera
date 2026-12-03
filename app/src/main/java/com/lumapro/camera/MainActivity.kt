@@ -263,6 +263,7 @@ private fun LumaCameraScreen() {
     val stockModeRailScroll = rememberScrollState()
     var focusedAdjustment by remember { mutableStateOf<String?>(null) }
     var galleryPhotos by remember { mutableStateOf<List<GalleryPhoto>>(emptyList()) }
+    var galleryRefreshToken by remember { mutableIntStateOf(0) }
     var selectedPhoto by remember { mutableStateOf<GalleryPhoto?>(null) }
     var selectedPhotoUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -276,30 +277,28 @@ private fun LumaCameraScreen() {
             Toast.makeText(context, "Photo deleted", Toast.LENGTH_SHORT).show()
         }
     }
-    LaunchedEffect(showGallery) {
-        if (showGallery) {
-            galleryPhotos = withContext(Dispatchers.IO) {
-                val photos = mutableListOf<GalleryPhoto>()
-                val projection = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME)
-                val selection = "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?"
-                context.contentResolver.query(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    projection,
-                    selection,
-                    arrayOf("Luma_%"),
-                    "${MediaStore.Images.Media.DATE_ADDED} DESC"
-                )?.use { cursor ->
-                    val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-                    val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
-                    while (cursor.moveToNext()) {
-                        val id = cursor.getLong(idColumn)
-                        val name = cursor.getString(nameColumn) ?: "Photo"
-                        val uri = Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toString())
-                        photos.add(GalleryPhoto(uri, name))
-                    }
+    LaunchedEffect(showGallery, galleryRefreshToken) {
+        galleryPhotos = withContext(Dispatchers.IO) {
+            val photos = mutableListOf<GalleryPhoto>()
+            val projection = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME)
+            val selection = "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?"
+            context.contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                arrayOf("Luma_%"),
+                "${MediaStore.Images.Media.DATE_ADDED} DESC"
+            )?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idColumn)
+                    val name = cursor.getString(nameColumn) ?: "Photo"
+                    val uri = Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toString())
+                    photos.add(GalleryPhoto(uri, name))
                 }
-                photos
             }
+            photos
         }
     }
     var hasPermission by remember {
@@ -582,6 +581,7 @@ private fun LumaCameraScreen() {
                     cameraRestartToken++
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     result.onSuccess {
+                        galleryRefreshToken++
                         showCaptureFlash = true
                         cameraScope.launch { delay(110); showCaptureFlash = false }
                         Toast.makeText(context, "50MP photo saved to DCIM/Camera", Toast.LENGTH_LONG).show()
@@ -603,6 +603,7 @@ private fun LumaCameraScreen() {
                 val complete: (Boolean) -> Unit = { success ->
                     isCapturing = false
                     if (success) {
+                        galleryRefreshToken++
                         showCaptureFlash = true
                         cameraScope.launch { delay(110); showCaptureFlash = false }
                     }
@@ -821,6 +822,7 @@ private fun LumaCameraScreen() {
                         flashAvailable = readyCamera.cameraInfo.hasFlashUnit()
                         flashEnabled = false
                         readyCapture?.flashMode = ImageCapture.FLASH_MODE_OFF
+                        runCatching { readyCamera.cameraControl.enableTorch(false) }
                         val range = readyCamera.cameraInfo.exposureState.exposureCompensationRange
                         exposureMin = range.lower
                         exposureMax = range.upper
@@ -1011,8 +1013,12 @@ private fun LumaCameraScreen() {
                     Surface(
                         modifier = Modifier.size(42.dp).clickable {
                             flashEnabled = !flashEnabled
-                            imageCapture?.flashMode =
-                                if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+                            if (videoMode) {
+                                camera?.cameraControl?.enableTorch(flashEnabled)
+                            } else {
+                                imageCapture?.flashMode =
+                                    if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+                            }
                         },
                         color = Color.Transparent,
                         shape = CircleShape
@@ -1369,7 +1375,11 @@ private fun LumaCameraScreen() {
                     ) {
                         QuickCameraChip(if (flashEnabled) "FLASH ON" else "FLASH OFF", flashAvailable, flashEnabled) {
                             flashEnabled = !flashEnabled
-                            imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+                            if (videoMode) {
+                                camera?.cameraControl?.enableTorch(flashEnabled)
+                            } else {
+                                imageCapture?.flashMode = if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+                            }
                         }
                         QuickCameraChip(
                             when (hdrMode) { 0 -> "HDR OFF"; 1 -> "HDR"; else -> "HDR+" },
@@ -1477,7 +1487,7 @@ private fun LumaCameraScreen() {
             val shutterLabel = if (shutterValueNs >= 1_000_000_000L) {
                 String.format(Locale.US, "%.2fs", shutterValueNs / 1_000_000_000f)
             } else {
-                "1/\${shutterDenominator}s"
+                "1/" + shutterDenominator + "s"
             }
             Dialog(onDismissRequest = { showProControls = false }) {
                 Column(
