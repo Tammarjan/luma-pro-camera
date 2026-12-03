@@ -317,6 +317,7 @@ private fun LumaCameraScreen() {
     var videoMode by remember { mutableStateOf(false) }
     var timeLapseMode by remember { mutableStateOf(false) }
     var nightMode by remember { mutableStateOf(false) }
+    var portraitMode by remember { mutableStateOf(false) }
     var isRecordingVideo by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
     var hasAudioPermission by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
@@ -400,19 +401,21 @@ private fun LumaCameraScreen() {
     LaunchedEffect(Unit) {
         if (preserveSettings) {
             when (miuiPrefs.getString("last_camera_mode", "Photo")) {
-                "Video" -> { videoMode = true; timeLapseMode = false; nightMode = false; superResolutionMode = false }
-                "Time-lapse" -> { videoMode = true; timeLapseMode = true; nightMode = false; superResolutionMode = false }
-                "Night" -> { videoMode = false; nightMode = true; superResolutionMode = false }
-                "50MP" -> { videoMode = false; nightMode = false; superResolutionMode = true }
-                else -> { videoMode = false; nightMode = false; superResolutionMode = false }
+                "Video" -> { videoMode = true; timeLapseMode = false; nightMode = false; superResolutionMode = false; portraitMode = false }
+                "Time-lapse" -> { videoMode = true; timeLapseMode = true; nightMode = false; superResolutionMode = false; portraitMode = false }
+                "Night" -> { videoMode = false; timeLapseMode = false; nightMode = true; superResolutionMode = false; portraitMode = false }
+                "50MP" -> { videoMode = false; timeLapseMode = false; nightMode = false; superResolutionMode = true; portraitMode = false }
+                "Portrait" -> { videoMode = false; timeLapseMode = false; nightMode = false; superResolutionMode = false; portraitMode = true }
+                else -> { videoMode = false; timeLapseMode = false; nightMode = false; superResolutionMode = false; portraitMode = false }
             }
         }
         cameraModeRestored = true
     }
-    LaunchedEffect(cameraModeRestored, preserveSettings, videoMode, nightMode, superResolutionMode) {
+    LaunchedEffect(cameraModeRestored, preserveSettings, videoMode, timeLapseMode, nightMode, superResolutionMode, portraitMode) {
         if (!cameraModeRestored) return@LaunchedEffect
         if (preserveSettings) {
             val currentMode = when {
+                portraitMode -> "Portrait"
                 timeLapseMode -> "Time-lapse"
                 videoMode -> "Video"
                 nightMode -> "Night"
@@ -672,6 +675,16 @@ private fun LumaCameraScreen() {
                 modifier = stockPreviewBounds,
                 lensFacing = lensFacing,
                 videoMode = videoMode,
+                portraitMode = portraitMode,
+                onPortraitExtensionAvailabilityChanged = { available ->
+                    if (portraitMode && !available) {
+                        portraitMode = false
+                        if (preserveSettings) miuiPrefs.edit().putString("last_camera_mode", "Photo").apply()
+                        Toast.makeText(context, "Portrait is unavailable: this camera does not expose OEM Bokeh support", Toast.LENGTH_LONG).show()
+                    } else if (portraitMode && available) {
+                        Toast.makeText(context, "OEM Portrait/Bokeh enabled", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 cameraRestartToken = cameraRestartToken,
                 liveBrightness = liveBrightness,
                 liveContrast = liveContrast,
@@ -978,7 +991,8 @@ private fun LumaCameraScreen() {
                     listOf("Time-lapse", "Video", "Photo", "Portrait", "Night", "50MP").forEach { mode ->
                         val selected = when (mode) {
                             "Night" -> nightMode && !videoMode
-                            "Photo" -> !videoMode && !nightMode && !superResolutionMode
+                            "Photo" -> !videoMode && !nightMode && !superResolutionMode && !portraitMode
+                            "Portrait" -> portraitMode
                             "Video" -> videoMode
                             "50MP" -> superResolutionMode
                             "Time-lapse" -> timeLapseMode
@@ -990,35 +1004,46 @@ private fun LumaCameraScreen() {
                                     "Night" -> {
                                         videoMode = false
                                         timeLapseMode = false
+                                        portraitMode = false
                                         superResolutionMode = false
                                         nightMode = !nightMode
                                     }
                                     "Photo" -> {
                                         videoMode = false
                                         timeLapseMode = false
+                                        portraitMode = false
                                         nightMode = false
                                         superResolutionMode = false
                                     }
                                     "Video" -> {
                                         videoMode = true
                                         timeLapseMode = false
+                                        portraitMode = false
                                         nightMode = false
                                         superResolutionMode = false
                                     }
                                     "Time-lapse" -> {
                                         videoMode = true
                                         timeLapseMode = true
+                                        portraitMode = false
                                         nightMode = false
                                         superResolutionMode = false
                                     }
                                     "50MP" -> {
                                         videoMode = false
                                         timeLapseMode = false
+                                        portraitMode = false
                                         nightMode = false
                                         superResolutionMode = !superResolutionMode
                                         if (superResolutionMode) fullResolutionEnabled = false
                                     }
-                                    "Portrait" -> Toast.makeText(context, "Portrait depth capture is unavailable on the current Luma pipeline", Toast.LENGTH_SHORT).show()
+                                    "Portrait" -> {
+                                        videoMode = false
+                                        timeLapseMode = false
+                                        nightMode = false
+                                        superResolutionMode = false
+                                        portraitMode = !portraitMode
+                                    }
                                 }
                             },
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -1170,6 +1195,7 @@ private fun LumaCameraScreen() {
                                 if (!isRecordingVideo) {
                                     lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
                                         CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                                    portraitMode = false
                                 }
                             },
                         color = Color(0xFF222222),
@@ -1250,6 +1276,7 @@ private fun LumaCameraScreen() {
                             if (!isRecordingVideo) {
                                 lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
                                     CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                                portraitMode = false
                             }
                             showQuickControls = false
                         }
@@ -3051,6 +3078,8 @@ private fun CameraPreview(
     modifier: Modifier = Modifier,
     lensFacing: Int,
     videoMode: Boolean,
+    portraitMode: Boolean,
+    onPortraitExtensionAvailabilityChanged: (Boolean) -> Unit,
     cameraRestartToken: Int,
     liveBrightness: Float,
     liveContrast: Float,
@@ -3094,7 +3123,47 @@ private fun CameraPreview(
     }
 
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var bokehCameraSelector by remember { mutableStateOf<CameraSelector?>(null) }
     var activeMedia3Effect by remember { mutableStateOf<Media3Effect?>(null) }
+
+    LaunchedEffect(lensFacing, portraitMode) {
+        if (!portraitMode) {
+            bokehCameraSelector = null
+        } else if (lensFacing != CameraSelector.LENS_FACING_BACK) {
+            bokehCameraSelector = null
+            onPortraitExtensionAvailabilityChanged(false)
+        } else {
+            val executor = ContextCompat.getMainExecutor(context)
+            val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+            cameraProviderFuture.addListener({
+                val provider = runCatching { cameraProviderFuture.get() }.getOrNull()
+                if (provider == null) {
+                    bokehCameraSelector = null
+                    onPortraitExtensionAvailabilityChanged(false)
+                } else {
+                    val extensionsFuture = ExtensionsManager.getInstanceAsync(context, provider)
+                    extensionsFuture.addListener({
+                        val result = runCatching {
+                            val manager = extensionsFuture.get()
+                            val baseSelector = CameraSelector.Builder()
+                                .requireLensFacing(CameraSelector.LENS_FACING_BACK)
+                                .build()
+                            if (!manager.isExtensionAvailable(baseSelector, ExtensionMode.BOKEH)) null
+                            else manager.getExtensionEnabledCameraSelector(baseSelector, ExtensionMode.BOKEH)
+                        }
+                        result.onSuccess { selector ->
+                            bokehCameraSelector = selector
+                            onPortraitExtensionAvailabilityChanged(selector != null)
+                        }.onFailure { error ->
+                            android.util.Log.w("LumaProCamera", "OEM Bokeh extension query failed", error)
+                            bokehCameraSelector = null
+                            onPortraitExtensionAvailabilityChanged(false)
+                        }
+                    }, executor)
+                }
+            }, executor)
+        }
+    }
     LaunchedEffect(activeMedia3Effect, liveProcessingEnabled, liveBrightness, liveContrast, liveSaturation, liveWarmth, liveTint, liveDenoise, liveColorNoiseReduction, liveWhites, liveBlacks, liveSharpening, liveClarity, liveTexture, liveHighlights, liveShadows, hdrStrength) {
         val effects = if (liveProcessingEnabled) {
             listOf(
@@ -3130,7 +3199,7 @@ private fun CameraPreview(
         factory = { previewView }
     )
 
-    DisposableEffect(previewView, lifecycleOwner, lensFacing, videoMode, cameraRestartToken, jpegQuality, antiBanding, autoFrameRate, videoEncoder, maximizeQuality, rawCaptureEnabled, aspectRatioWide, fullResolutionEnabled, analysisEnabled) {
+    DisposableEffect(previewView, lifecycleOwner, lensFacing, videoMode, portraitMode, bokehCameraSelector, cameraRestartToken, jpegQuality, antiBanding, autoFrameRate, videoEncoder, maximizeQuality, rawCaptureEnabled, aspectRatioWide, fullResolutionEnabled, analysisEnabled) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         val executor = ContextCompat.getMainExecutor(context)
         val analysisExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -3153,7 +3222,8 @@ private fun CameraPreview(
                 val preview = Preview.Builder().build().also {
                     it.surfaceProvider = previewView.surfaceProvider
                 }
-                val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
+                val baseSelector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
+                val selector = if (portraitMode && bokehCameraSelector != null) bokehCameraSelector!! else baseSelector
                 val supportedFormats = runCatching {
                     ImageCapture.getImageCaptureCapabilities(cameraProvider.getCameraInfo(selector))
                         .supportedOutputFormats
@@ -3229,9 +3299,9 @@ private fun CameraPreview(
                 extensionsFuture.addListener({
                     val extensionReport = runCatching {
                         val manager = extensionsFuture.get()
-                        val hdrAvailable = manager.isExtensionAvailable(selector, ExtensionMode.HDR)
-                        val nightAvailable = manager.isExtensionAvailable(selector, ExtensionMode.NIGHT)
-                        val bokehAvailable = manager.isExtensionAvailable(selector, ExtensionMode.BOKEH)
+                        val hdrAvailable = manager.isExtensionAvailable(baseSelector, ExtensionMode.HDR)
+                        val nightAvailable = manager.isExtensionAvailable(baseSelector, ExtensionMode.NIGHT)
+                        val bokehAvailable = manager.isExtensionAvailable(baseSelector, ExtensionMode.BOKEH)
                         "OEM HDR extension: ${if (hdrAvailable) "Available" else "Not available"}\n" +
                             "OEM Night extension: ${if (nightAvailable) "Available" else "Not available"}\n" +
                             "OEM Bokeh/Portrait extension: ${if (bokehAvailable) "Available" else "Not available"}"
