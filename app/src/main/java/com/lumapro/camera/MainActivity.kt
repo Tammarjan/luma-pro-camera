@@ -317,6 +317,7 @@ private fun LumaCameraScreen() {
     var videoMode by remember { mutableStateOf(false) }
     var timeLapseMode by remember { mutableStateOf(false) }
     var nightMode by remember { mutableStateOf(false) }
+    var nightExtensionActive by remember { mutableStateOf(false) }
     var portraitMode by remember { mutableStateOf(false) }
     var isRecordingVideo by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
@@ -605,7 +606,7 @@ private fun LumaCameraScreen() {
                 }
                 val captureLocation = if (saveLocationInfo) getLastKnownCameraLocation(context) else null
                 val reverseHorizontal = lensFacing == CameraSelector.LENS_FACING_FRONT && mirrorFrontCamera
-                if (nightMode && !videoMode) {
+                if (nightMode && !videoMode && !nightExtensionActive) {
                     captureNightPhoto(
                         context, capture, ContextCompat.getMainExecutor(context),
                         captureLocation, reverseHorizontal, complete
@@ -684,6 +685,13 @@ private fun LumaCameraScreen() {
                 modifier = stockPreviewBounds,
                 lensFacing = lensFacing,
                 videoMode = videoMode,
+                nightMode = nightMode,
+                onNightExtensionAvailabilityChanged = { available ->
+                    nightExtensionActive = available
+                    if (nightMode && available) {
+                        Toast.makeText(context, "OEM Night mode enabled", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 portraitMode = portraitMode,
                 onPortraitExtensionAvailabilityChanged = { available ->
                     if (portraitMode && !available) {
@@ -3131,6 +3139,8 @@ private fun CameraPreview(
     modifier: Modifier = Modifier,
     lensFacing: Int,
     videoMode: Boolean,
+    nightMode: Boolean,
+    onNightExtensionAvailabilityChanged: (Boolean) -> Unit,
     portraitMode: Boolean,
     onPortraitExtensionAvailabilityChanged: (Boolean) -> Unit,
     cameraRestartToken: Int,
@@ -3177,22 +3187,30 @@ private fun CameraPreview(
 
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var bokehCameraSelector by remember { mutableStateOf<CameraSelector?>(null) }
+    var nightCameraSelector by remember { mutableStateOf<CameraSelector?>(null) }
     var activeMedia3Effect by remember { mutableStateOf<Media3Effect?>(null) }
 
-    LaunchedEffect(lensFacing, portraitMode) {
-        if (!portraitMode) {
+    LaunchedEffect(lensFacing, portraitMode, nightMode) {
+        if (!portraitMode && !nightMode) {
             bokehCameraSelector = null
+            nightCameraSelector = null
+            onNightExtensionAvailabilityChanged(false)
         } else if (lensFacing != CameraSelector.LENS_FACING_BACK) {
             bokehCameraSelector = null
-            onPortraitExtensionAvailabilityChanged(false)
+            nightCameraSelector = null
+            if (portraitMode) onPortraitExtensionAvailabilityChanged(false)
+            if (nightMode) onNightExtensionAvailabilityChanged(false)
         } else {
+            val requestedMode = if (portraitMode) ExtensionMode.BOKEH else ExtensionMode.NIGHT
             val executor = ContextCompat.getMainExecutor(context)
             val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
             cameraProviderFuture.addListener({
                 val provider = runCatching { cameraProviderFuture.get() }.getOrNull()
                 if (provider == null) {
+                    if (portraitMode) onPortraitExtensionAvailabilityChanged(false)
+                    if (nightMode) onNightExtensionAvailabilityChanged(false)
                     bokehCameraSelector = null
-                    onPortraitExtensionAvailabilityChanged(false)
+                    nightCameraSelector = null
                 } else {
                     val extensionsFuture = ExtensionsManager.getInstanceAsync(context, provider)
                     extensionsFuture.addListener({
@@ -3201,16 +3219,29 @@ private fun CameraPreview(
                             val baseSelector = CameraSelector.Builder()
                                 .requireLensFacing(CameraSelector.LENS_FACING_BACK)
                                 .build()
-                            if (!manager.isExtensionAvailable(baseSelector, ExtensionMode.BOKEH)) null
-                            else manager.getExtensionEnabledCameraSelector(baseSelector, ExtensionMode.BOKEH)
+                            if (!manager.isExtensionAvailable(baseSelector, requestedMode)) null
+                            else manager.getExtensionEnabledCameraSelector(baseSelector, requestedMode)
                         }
                         result.onSuccess { selector ->
-                            bokehCameraSelector = selector
-                            onPortraitExtensionAvailabilityChanged(selector != null)
+                            if (portraitMode) {
+                                bokehCameraSelector = selector
+                                nightCameraSelector = null
+                                onPortraitExtensionAvailabilityChanged(selector != null)
+                            } else {
+                                nightCameraSelector = selector
+                                bokehCameraSelector = null
+                                onNightExtensionAvailabilityChanged(selector != null)
+                            }
                         }.onFailure { error ->
-                            android.util.Log.w("LumaProCamera", "OEM Bokeh extension query failed", error)
+                            android.util.Log.w(
+                                "LumaProCamera",
+                                "OEM ${if (portraitMode) "Bokeh" else "Night"} extension query failed",
+                                error
+                            )
                             bokehCameraSelector = null
-                            onPortraitExtensionAvailabilityChanged(false)
+                            nightCameraSelector = null
+                            if (portraitMode) onPortraitExtensionAvailabilityChanged(false)
+                            if (nightMode) onNightExtensionAvailabilityChanged(false)
                         }
                     }, executor)
                 }
@@ -3252,7 +3283,7 @@ private fun CameraPreview(
         factory = { previewView }
     )
 
-    DisposableEffect(previewView, lifecycleOwner, lensFacing, videoMode, portraitMode, bokehCameraSelector, cameraRestartToken, jpegQuality, antiBanding, autoFrameRate, videoEncoder, maximizeQuality, rawCaptureEnabled, aspectRatioWide, fullResolutionEnabled, analysisEnabled) {
+    DisposableEffect(previewView, lifecycleOwner, lensFacing, videoMode, nightMode, nightCameraSelector, portraitMode, bokehCameraSelector, cameraRestartToken, jpegQuality, antiBanding, autoFrameRate, videoEncoder, maximizeQuality, rawCaptureEnabled, aspectRatioWide, fullResolutionEnabled, analysisEnabled) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         val executor = ContextCompat.getMainExecutor(context)
         val analysisExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -3276,7 +3307,11 @@ private fun CameraPreview(
                     it.surfaceProvider = previewView.surfaceProvider
                 }
                 val baseSelector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-                val selector = if (portraitMode && bokehCameraSelector != null) bokehCameraSelector!! else baseSelector
+                val selector = when {
+                    portraitMode && bokehCameraSelector != null -> bokehCameraSelector!!
+                    nightMode && nightCameraSelector != null -> nightCameraSelector!!
+                    else -> baseSelector
+                }
                 val supportedFormats = runCatching {
                     ImageCapture.getImageCaptureCapabilities(cameraProvider.getCameraInfo(selector))
                         .supportedOutputFormats
