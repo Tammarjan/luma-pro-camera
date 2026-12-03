@@ -1,6 +1,6 @@
 # Luma Pro Camera — Native Android
 
-A standalone Kotlin camera app built with Jetpack Compose, CameraX, Camera2 interop and Media3 GPU effects. This work continues the existing `miui-stock-camera-clone` codebase on an isolated feature branch; it does not replace the Xiaomi system camera.
+A standalone Kotlin camera app built with Jetpack Compose, CameraX, Camera2 interop and Media3 GPU effects. The project targets the Redmi 13C 4G and is being brought toward the MIUI 14 Stock Camera layout. It is a separate app; it does not replace or patch Xiaomi's privileged system camera.
 
 ## Target device and SDK
 
@@ -8,9 +8,21 @@ A standalone Kotlin camera app built with Jetpack Compose, CameraX, Camera2 inte
 - Android 13 / MIUI 14 target; minimum Android API 29
 - Target SDK 34, compile SDK 36
 - JDK 17 / Gradle 8.13
-- Application ID: `com.luma.camera`
+- Application ID: `com.lumapro.camera`
 
-Camera capabilities vary by device and firmware. RAW, manual sensor settings, high-resolution outputs and OEM extensions are used only when reported as supported.
+Hardware capabilities vary by handset and firmware. RAW, manual sensor controls, high-resolution streams and OEM CameraX extensions are used only when reported as supported.
+
+## Main camera UI
+
+- Compact stock-style viewfinder with top Flash and expandable quick controls.
+- Expanded two-row quick toolbar for Flash, HDR, Grid, Tune, Settings, aspect ratio, timer, Photo/Video and Gallery.
+- Lower 1× / 2× zoom shortcuts where supported; 50MP mode stays at 1×.
+- Horizontal Time-lapse, Video, Photo, Portrait, Night and 50MP mode rail.
+- Gallery thumbnail, shutter and rear/front switch.
+- Camera mode can be remembered across launches when Preserve settings is enabled.
+- Orientation notification can display when the handset is held parallel to the ground.
+
+The interface is a close reconstruction from the supplied Redmi 13C screenshots, not a byte-for-byte copy of Xiaomi's private resources.
 
 ## Ten image controls
 
@@ -27,28 +39,33 @@ The `TUNE` panel exposes exactly these ten user-facing controls:
 9. Blacks
 10. HDR On/Off
 
-The controls are wired into the live preview and the saved JPEG/RAW-development processing paths. Preview uses GPU shaders and saved stills use a separate CPU bitmap pipeline, so visual equivalence still needs to be checked on the Redmi 13C itself. HDR currently means single-frame local tone mapping; it is not a multi-exposure HDR merge and cannot restore clipped sensor detail.
+The controls affect the live preview and saved JPEG / RAW-development paths. Preview uses GPU effects while saved stills use a separate CPU bitmap pipeline, so preview-to-photo equivalence still needs to be checked on the Redmi 13C itself. HDR currently means single-frame local tone mapping; it is not a multi-exposure HDR merge and cannot restore clipped sensor detail.
 
-## Current implementation
+## Capture and processing currently implemented
 
 - CameraX rear/front preview and camera switching.
 - JPEG capture and MediaStore saving to `DCIM/Camera`.
-- Optional CameraX RAW+JPEG capture when the active camera advertises it.
-- DNG development using LibRaw with the same user-selected image-control values.
-- Camera2 capability reporting, zoom/exposure controls and manual camera options where supported.
-- Video capture with device-selected quality fallback.
+- Optional CameraX RAW+JPEG capture when the active camera advertises support.
+- DNG development using LibRaw with the selected image-control values and JPEG quality.
+- Camera2 capability reporting, exposure controls, manual focus / WB / sensor options where supported.
+- High-quality still-capture defaults and support-checked standard Camera2 image-processing modes.
+- Redmi 13C Xiaomi 50MP path: tries the advertised Xiaomi super-resolution request key with the 8160×6144 JPEG output. A generic high-resolution stream alone does not prove stock Xiaomi processing parity; validate on the handset.
+- Video capture with device-selected quality fallback and H.264 / H.265 selection where available.
+- Time-lapse recording: captures a silent video and creates an 8× accelerated MP4 by compressing video sample timestamps. This is a functional app-side time-lapse implementation, not a reproduction of Xiaomi's complete time-lapse controls or pipeline.
+- Portrait mode uses CameraX OEM Bokeh only when the rear camera advertises that extension. If Bokeh is unavailable, Luma returns to Photo mode rather than inventing fake depth blur.
+- Night mode currently uses a simplified multi-frame capture and selects a sharp frame; it is not a full Xiaomi multi-frame night merge.
 - Gallery, grid, histogram, clipping and focus-peaking overlays.
-- JSON import/export for image adjustment presets.
-- A separate read-only Camera2 probe app in the `luma-capability-probe` branch.
+- JSON import / export for image adjustment presets.
 
-## Known limitations awaiting device validation
+## Known limitations requiring device validation
 
-- The Camera2 probe has compiled successfully, but its report has not yet been collected from the target phone. Actual sensor outputs, vendor keys and stream support therefore remain unverified in this branch.
-- Portrait depth capture and time-lapse recording are not implemented yet.
-- HDR is single-frame tone mapping, not Xiaomi multi-frame HDR.
-- A listed high-resolution stream does not by itself reproduce Xiaomi's proprietary multi-frame 50MP processing.
-- MIUI 14-inspired UI is not a byte-for-byte reproduction of Xiaomi's proprietary camera interface.
-- GPU shader behavior, output quality, preview/saved-photo matching, memory use and thermal behavior require on-device testing.
+- OEM Portrait/Bokeh availability depends on the actual active camera and MIUI firmware. Depth16 streams are reported in diagnostics, but Luma does not yet implement its own depth-map portrait segmentation.
+- Xiaomi multi-frame HDR, proprietary MFNR, original ISP tuning and the full Xiaomi Night/50MP processing chain are not replicated. Private MediaTek/Xiaomi vendor tags are reported for diagnostics; unverified values are never forced into capture requests.
+- A listed 8160×6144 stream does not by itself reproduce Xiaomi's proprietary multi-frame 50MP processing.
+- The ten-control preview uses GPU processing while saved JPEG processing uses CPU bitmaps; color and detail may differ until checked with real handset photos.
+- Portrait, Time-lapse, 50MP, HDR and Night capture output, EXIF, memory use and thermals all require on-device testing.
+- This branch has been compiled by GitHub Actions, but no current APK has yet been installed and function-tested on the Redmi 13C. A successful CI build is not proof of runtime compatibility.
+- Debug APKs are for testing, not Play Store release builds. GitHub-hosted debug signing may differ between workflow runs; an update may require removing an earlier test APK first. Do not uninstall without backing up any app data you need.
 
 ## Build locally
 
@@ -66,13 +83,14 @@ gradle --no-daemon :app:assembleDebug
 
 Every push runs the Android debug build. Open the repository's Actions tab, select the latest **Luma Pro Camera Android CI** run, and download the `luma-pro-camera-debug-<run>` artifact. The APK is debug-signed for testing; it is not a Play Store release build.
 
-Latest controls build: https://github.com/Tammarjan/luma-pro-camera/actions/runs/47129795243
-
 ## Phone test checklist
 
-- Grant camera permission and confirm the preview starts.
-- Open `TUNE`; verify that all ten controls move smoothly and affect the live view.
-- Capture normal JPEGs with each control separately, then compare them with preview.
-- Repeat with RAW+JPEG enabled if the device reports support.
-- Test front and rear cameras, flash, zoom and HDR toggle.
-- Check sustained use for crashes, excess heat or memory pressure.
+- Install and launch; confirm permission prompts and rear/front preview.
+- Open the expanded quick toolbar; test Flash, HDR, Grid, aspect ratio, timer, Photo/Video, Tune, Settings and Gallery.
+- Test 1× / 2× zoom, focus, exposure, flash and the camera switch.
+- Capture JPEGs with each of the ten Tune controls separately; compare live preview with saved photos.
+- Repeat with RAW+JPEG enabled if the device reports support, and inspect the developed DNG/JPEG.
+- Test Portrait and check whether OEM Bokeh is advertised; verify mode falls back safely if it is not.
+- Record a normal video and an 8× Time-lapse; confirm the time-lapse MP4 plays and has no audio.
+- Test 50MP, Night and HDR output; inspect actual dimensions, EXIF and artifacts rather than relying on the mode label.
+- Check orientation notification, Preserve settings, sustained use, crashes, memory and heat.
