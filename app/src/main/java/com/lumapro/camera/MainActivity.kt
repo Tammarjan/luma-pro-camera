@@ -427,7 +427,7 @@ private fun LumaCameraScreen() {
             rawDeveloping = true
             cameraScope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    runCatching { developDngToJpeg(context, uri, liveDenoise, liveBrightness, liveContrast, liveSaturation, liveWarmth, liveTint, liveSharpening, liveClarity, liveTexture, liveHighlights, liveShadows, liveColorNoiseReduction, liveWhites, liveBlacks, hdrStrength) }
+                    runCatching { developDngToJpeg(context, uri, liveDenoise, liveBrightness, liveContrast, liveSaturation, liveWarmth, liveTint, liveSharpening, liveClarity, liveTexture, liveHighlights, liveShadows, liveColorNoiseReduction, liveWhites, liveBlacks, hdrStrength, jpegQuality) }
                 }
                 rawDeveloping = false
                 // The system document picker backgrounds the Activity. Always recreate the
@@ -869,61 +869,40 @@ private fun LumaCameraScreen() {
                         )
                     }
                     Surface(
-                        modifier = Modifier.size(42.dp).clickable { focusedAdjustment = null },
-                        color = Color(0xFF30343D), shape = CircleShape
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close adjustment", tint = Color.White)
-                        }
-                    }
-                }
-                Slider(
-                    value = focusValue,
-                    onValueChange = { v ->
-                        when (focusedKey) {
-                            "brightness" -> liveBrightness = v
-                            "contrast" -> liveContrast = v
-                            "saturation" -> liveSaturation = v
-                            "warmth" -> liveWarmth = v
-                            "tint" -> liveTint = v
-                            "denoise" -> liveDenoise = v
-                            "sharpening" -> liveSharpening = v
-                            "clarity" -> liveClarity = v
-                            "texture" -> liveTexture = v
-                            "highlights" -> liveHighlights = v
-                            "shadows" -> liveShadows = v
-                        }
-                    },
-                    valueRange = if (isSigned) -1f..1f else 0f..1f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color(0xFFFFD54F),
-                        activeTrackColor = Color(0xFFFFD54F),
-                        inactiveTrackColor = Color(0xFF555D68)
-                    )
-                )
-                Text("Drag to adjust • Live preview updates instantly",
-                    color = Color(0xFFB8BEC8), style = MaterialTheme.typography.labelSmall)
-            }
-        }
-
-        // Compact Redmi 13C MIUI stock-camera layout. The preview is bracketed by black controls.
-        if (hasPermission) {
-            Box(
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(stockTopHeight)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, top = 22.dp)
-                        .height(48.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
                         modifier = Modifier.size(42.dp).clickable {
                             flashEnabled = !flashEnabled
                             imageCapture?.flashMode =
-                                if (flas            Row(
+                                if (flashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+                        },
+                        color = Color.Transparent,
+                        shape = CircleShape
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                if (flashEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                                contentDescription = if (flashEnabled) "Flash on" else "Flash off",
+                                tint = Color.White,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Surface(
+                        modifier = Modifier.size(width = 38.dp, height = 27.dp)
+                            .clickable { showQuickControls = true },
+                        color = Color(0xFF292929),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("⌄", color = Color.White, fontSize = 25.sp, lineHeight = 25.sp)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(42.dp))
+                }
+            }
+
+            Row(
                 modifier = Modifier.align(Alignment.TopCenter)
                     .offset(y = stockTopHeight + stockPreviewHeight - 49.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
