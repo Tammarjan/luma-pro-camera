@@ -2037,7 +2037,8 @@ private fun developDngToJpeg(
     colorNoiseReduction: Float = 0f,
     whites: Float = 0f,
     blacks: Float = 0f,
-    hdrStrength: Float = 0f
+    hdrStrength: Float = 0f,
+    jpegQuality: Int = 95
 ) {
     // DNG orientation is stored in TIFF/EXIF metadata. LibRaw's Android bitmap
     // path can return sensor-native orientation, so retain the display rotation.
