@@ -246,6 +246,7 @@ private fun LumaCameraScreen() {
     var showSettings by remember { mutableStateOf(false) }
     var showQuickControls by remember { mutableStateOf(false) }
     var showAdjustments by remember { mutableStateOf(false) }
+    var showProControls by remember { mutableStateOf(false) }
     var superResolutionMode by remember { mutableStateOf(false) }
     val miuiPrefs = remember(context) { context.getSharedPreferences("miui_camera_settings", Context.MODE_PRIVATE) }
     var settingsChooser by remember { mutableStateOf<String?>(null) }
@@ -1386,6 +1387,10 @@ private fun LumaCameraScreen() {
                             nightMode = false
                             superResolutionMode = false
                         }
+                        QuickCameraChip("PRO", true) {
+                            showQuickControls = false
+                            showProControls = true
+                        }
                         QuickCameraChip("GALLERY", true) {
                             showQuickControls = false
                             showGallery = true
@@ -1440,6 +1445,193 @@ private fun LumaCameraScreen() {
                 Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) { Text("ALLOW CAMERA") }
             }
         }
+        if (showProControls) {
+            val safeIsoMin = isoMin.coerceAtLeast(1)
+            val safeIsoMax = isoMax.coerceAtLeast(safeIsoMin + 1)
+            val safeShutterMin = shutterMinNs.coerceAtLeast(1L)
+            val safeShutterMax = shutterMaxNs.coerceAtLeast(safeShutterMin + 1L)
+            val shutterDenominator = (1_000_000_000L / shutterValueNs.coerceAtLeast(1L)).coerceAtLeast(1L)
+            val shutterLabel = if (shutterValueNs >= 1_000_000_000L) {
+                String.format(Locale.US, "%.2fs", shutterValueNs / 1_000_000_000f)
+            } else {
+                "1/\${shutterDenominator}s"
+            }
+            Dialog(onDismissRequest = { showProControls = false }) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 720.dp)
+                        .background(Color(0xFF171717), RoundedCornerShape(20.dp))
+                        .padding(18.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("PRO CONTROLS", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                            Text("Camera2 controls supported by this lens", color = Color(0xFFADB5C2), style = MaterialTheme.typography.labelSmall)
+                        }
+                        QuickCameraChip("DONE", true) { showProControls = false }
+                    }
+
+                    Text("EXPOSURE COMPENSATION", color = Color(0xFFADB5C2), style = MaterialTheme.typography.labelSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("EV index: $exposureIndex", color = Color.White, modifier = Modifier.weight(1f))
+                        QuickCameraChip("RESET", true) {
+                            exposureIndex = 0.coerceIn(exposureMin, exposureMax)
+                            camera?.cameraControl?.setExposureCompensationIndex(exposureIndex)
+                        }
+                    }
+                    Slider(
+                        value = exposureIndex.toFloat().coerceIn(exposureMin.toFloat(), exposureMax.toFloat()),
+                        onValueChange = {
+                            exposureIndex = it.roundToInt().coerceIn(exposureMin, exposureMax)
+                            camera?.cameraControl?.setExposureCompensationIndex(exposureIndex)
+                        },
+                        valueRange = exposureMin.toFloat()..exposureMax.coerceAtLeast(exposureMin + 1).toFloat(),
+                        enabled = camera != null && !manualExposureEnabled && exposureMax > exposureMin
+                    )
+
+                    Divider(color = Color(0xFF3A3A3A))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("MANUAL ISO / SHUTTER", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (manualSensorSupported) "ISO $isoValue • $shutterLabel"
+                                else "Manual sensor capture is not advertised by this camera",
+                                color = Color(0xFFADB5C2), style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = manualExposureEnabled,
+                            enabled = manualSensorSupported && !isCapturing,
+                            onCheckedChange = { enabled ->
+                                manualExposureEnabled = enabled
+                                if (enabled) {
+                                    setManualExposure(camera, true, isoValue, shutterValueNs)
+                                } else {
+                                    setManualExposure(camera, false, isoValue, shutterValueNs)
+                                    camera?.let { setStockAutoCameraDefaults(it, exposureMin, exposureMax) }
+                                }
+                            }
+                        )
+                    }
+                    Text("ISO $isoValue", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = isoValue.coerceIn(safeIsoMin, safeIsoMax).toFloat(),
+                        onValueChange = {
+                            isoValue = it.roundToInt().coerceIn(safeIsoMin, safeIsoMax)
+                            if (manualExposureEnabled) setManualExposure(camera, true, isoValue, shutterValueNs)
+                        },
+                        valueRange = safeIsoMin.toFloat()..safeIsoMax.toFloat(),
+                        enabled = manualSensorSupported && manualExposureEnabled
+                    )
+                    Text("Shutter $shutterLabel", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = shutterToFraction(shutterValueNs, safeShutterMin, safeShutterMax),
+                        onValueChange = {
+                            shutterValueNs = fractionToShutter(it, safeShutterMin, safeShutterMax)
+                            if (manualExposureEnabled) setManualExposure(camera, true, isoValue, shutterValueNs)
+                        },
+                        valueRange = 0f..1f,
+                        enabled = manualSensorSupported && manualExposureEnabled
+                    )
+
+                    Divider(color = Color(0xFF3A3A3A))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("MANUAL FOCUS", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (manualFocusSupported) String.format(Locale.US, "%.2f diopters", focusDistance)
+                                else "Manual focus is not supported by this lens",
+                                color = Color(0xFFADB5C2), style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = manualFocusEnabled,
+                            enabled = manualFocusSupported && !isCapturing,
+                            onCheckedChange = { enabled ->
+                                manualFocusEnabled = enabled
+                                if (enabled) setManualFocus(camera, focusDistance) else setAutoFocus(camera)
+                            }
+                        )
+                    }
+                    Slider(
+                        value = focusDistance.coerceIn(0f, focusDistanceMax.coerceAtLeast(0.01f)),
+                        onValueChange = {
+                            focusDistance = it
+                            if (manualFocusEnabled) setManualFocus(camera, focusDistance)
+                        },
+                        valueRange = 0f..focusDistanceMax.coerceAtLeast(0.01f),
+                        enabled = manualFocusSupported && manualFocusEnabled
+                    )
+
+                    Divider(color = Color(0xFF3A3A3A))
+                    Text("WHITE BALANCE", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        supportedWbModes.distinct().forEach { mode ->
+                            QuickCameraChip(
+                                whiteBalanceName(mode), true, selectedWbMode == mode
+                            ) {
+                                selectedWbMode = mode
+                                setWhiteBalance(camera, mode)
+                            }
+                        }
+                    }
+
+                    Divider(color = Color(0xFF3A3A3A))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("RAW + JPEG", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (rawJpegSupported) "Save DNG and camera JPEG together"
+                                else "RAW+JPEG is not supported by the active camera",
+                                color = Color(0xFFADB5C2), style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = rawCaptureEnabled,
+                            enabled = rawJpegSupported && !isCapturing,
+                            onCheckedChange = {
+                                rawCaptureEnabled = it
+                                cameraRestartToken++
+                            }
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("HIGHER RESOLUTION", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                fullResolutionModeLabel ?: "No higher-resolution JPEG stream reported",
+                                color = Color(0xFFADB5C2), style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = fullResolutionEnabled,
+                            enabled = fullResolutionModeLabel != null && !isCapturing,
+                            onCheckedChange = {
+                                fullResolutionEnabled = it
+                                cameraRestartToken++
+                            }
+                        )
+                    }
+
+                    Divider(color = Color(0xFF3A3A3A))
+                    Text("CAMERA HARDWARE REPORT", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        hardwareDiagnosticReport,
+                        color = Color(0xFFADB5C2),
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                }
+            }
+        }
+
         if (showSettings) {
             Dialog(onDismissRequest = { showSettings = false }) {
                 Column(
