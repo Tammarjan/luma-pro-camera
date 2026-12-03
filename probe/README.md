@@ -33,3 +33,5 @@ The module is isolated from the existing `:app` module. The existing camera app 
 
 
 Build validation rerun after Camera2 key-list fix.
+
+Probe build retriggered after removing unsupported CameraCharacteristics.Key.type access.
