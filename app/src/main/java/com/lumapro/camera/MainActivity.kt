@@ -1100,7 +1100,7 @@ private fun LumaCameraScreen() {
                                     context.contentResolver,
                                     MediaStore.Video.Media.EXTERNAL_CONTENT_URI
                                 ).setContentValues(values).build()
-                                if (!recordingAsTimeLapse && !hasAudioPermission && !audioPermissionAsked) {
+                                if (!timeLapseMode && !hasAudioPermission && !audioPermissionAsked) {
                                     audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 } else runCatching {
                                     val recordingAsTimeLapse = timeLapseMode
