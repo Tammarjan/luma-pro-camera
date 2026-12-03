@@ -68,18 +68,18 @@ class CapabilityProbe(context: Context) {
             appendLine()
             appendLine("#### CameraCharacteristics keys")
             val characteristicKeys = c.keys.orEmpty().sortedBy { it.name }
-            characteristicKeys.forEach { key -> appendLine("- ${key.name} : ${key.type.simpleName}") }
+            characteristicKeys.forEach { key -> appendLine("- ${key.name}") }
             appendLine()
             appendLine("#### CaptureRequest keys advertised by HAL")
-            val requestKeys = c.get(CameraCharacteristics.REQUEST_AVAILABLE_REQUEST_KEYS).orEmpty()
-            requestKeys.sortedBy { it.name }.forEach { appendLine("- ${it.name} : ${it.type.simpleName}") }
+            val requestKeys = c.availableCaptureRequestKeys.orEmpty()
+            requestKeys.sortedBy { it.name }.forEach { appendLine("- ${it.name}") }
             appendLine()
             appendLine("#### CaptureResult keys advertised by HAL")
-            val resultKeys = c.get(CameraCharacteristics.REQUEST_AVAILABLE_RESULT_KEYS).orEmpty()
+            val resultKeys = c.availableCaptureResultKeys.orEmpty()
             resultKeys.sortedBy { it.name }.forEach { appendLine("- ${it.name} : ${it.type.simpleName}") }
             appendLine()
             appendLine("#### Session keys advertised by HAL")
-            val sessionKeys = c.get(CameraCharacteristics.REQUEST_AVAILABLE_SESSION_KEYS).orEmpty()
+            val sessionKeys = c.availableSessionKeys.orEmpty()
             sessionKeys.sortedBy { it.name }.forEach { appendLine("- ${it.name} : ${it.type.simpleName}") }
             appendLine()
             val vendorCharacteristics = characteristicKeys.filterNot { it.name.startsWith("android.") }
