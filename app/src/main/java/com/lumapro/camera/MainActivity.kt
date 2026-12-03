@@ -1233,6 +1233,15 @@ private fun LumaCameraScreen() {
                         jpegQuality = 100
                         flashEnabled = false
                         gridEnabled = false
+                        liveBrightness = 0f
+                        liveContrast = 0f
+                        liveSaturation = 0f
+                        liveDenoise = 0f
+                        liveColorNoiseReduction = 0f
+                        liveClarity = 0f
+                        liveTexture = 0f
+                        liveWhites = 0f
+                        liveBlacks = 0f
                         hdrMode = 0
                         captureTimerSeconds = 0
                         aspectRatioWide = false
