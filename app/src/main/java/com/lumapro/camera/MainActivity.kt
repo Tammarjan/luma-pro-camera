@@ -272,6 +272,7 @@ private fun LumaCameraScreen() {
     ) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             selectedPhoto = null
+            galleryRefreshToken++
             showGallery = false
             showGallery = true
             Toast.makeText(context, "Photo deleted", Toast.LENGTH_SHORT).show()
